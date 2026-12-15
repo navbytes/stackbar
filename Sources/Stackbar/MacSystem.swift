@@ -43,11 +43,12 @@ final class MacSystem: SystemServices, @unchecked Sendable {
     ]
 
     func clipboardChangeCount() -> Int {
-        onMain { NSPasteboard.general.changeCount }
+        // NSPasteboard is thread-safe; reading off the main thread avoids blocking UI if pboard stalls.
+        NSPasteboard.general.changeCount
     }
 
-    /// What `readClipboard` takes off the pasteboard on the main thread; the
-    /// encoding, hashing and saving happen after, on the caller's thread.
+    /// What `readClipboard` takes off the pasteboard; encoding, hashing and
+    /// saving follow after releasing the pasteboard read.
     private enum Copied: Sendable {
         case done(ClipboardItem?)
         /// Text with formatting, kept as every type of every item.
@@ -57,13 +58,19 @@ final class MacSystem: SystemServices, @unchecked Sendable {
     }
 
     func readClipboard() -> ClipboardItem? {
-        let copied = onMain { () -> Copied in
+        let front: (id: String?, name: String?) = onMain {
+            let frontmost = NSWorkspace.shared.frontmostApplication
+            let source = frontmost?.processIdentifier == getpid() ? nil : frontmost
+            return (
+                source?.bundleIdentifier ?? (frontmost == nil ? nil : "io.navbytes.stackbar"),
+                source?.localizedName ?? (frontmost == nil ? nil : "Stackbar")
+            )
+        }
+        let copied: Copied = {
             let board = NSPasteboard.general
             let types = Set(board.types ?? [])
             guard !types.isEmpty else { return .done(nil) }
-            let frontmost = NSWorkspace.shared.frontmostApplication
-            let source = frontmost?.processIdentifier == getpid() ? nil : frontmost
-            var item = ClipboardItem(changeCount: board.changeCount, kind: .text, sourceAppID: source?.bundleIdentifier ?? (frontmost == nil ? nil : "io.navbytes.stackbar"), sourceAppName: source?.localizedName ?? (frontmost == nil ? nil : "Stackbar"))
+            var item = ClipboardItem(changeCount: board.changeCount, kind: .text, sourceAppID: front.id, sourceAppName: front.name)
             if !types.isDisjoint(with: Self.concealedTypes) {
                 item.concealed = true
                 return .done(item)
@@ -88,7 +95,7 @@ final class MacSystem: SystemServices, @unchecked Sendable {
                 return .image(item, data)
             }
             return .done(nil)
-        }
+        }()
         switch copied {
         case .done(let item):
             return item.map(Self.classified)

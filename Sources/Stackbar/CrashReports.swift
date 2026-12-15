@@ -53,6 +53,9 @@ enum CrashReports {
             options.releaseName = "stackbar@\(StackbarVersion.current)"
             options.sendDefaultPii = false
             options.enableAutoBreadcrumbTracking = false
+            options.enableNetworkBreadcrumbs = false
+            options.enableNetworkTracking = false
+            options.enableCaptureFailedRequests = false
             options.tracesSampleRate = 0
             options.beforeSend = { event in
                 event.serverName = nil

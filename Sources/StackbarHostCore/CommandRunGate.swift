@@ -377,6 +377,11 @@ private final class Run: @unchecked Sendable {
         DispatchQueue.global().asyncAfter(deadline: .now() + limits.killGrace) {
             child.signalGroup(SIGKILL)
         }
+        // Setuid binaries (such as /bin/ps on macOS) or uninterruptible processes
+        // may refuse signals; finish anyway so the plugin and concurrency slot unblock.
+        DispatchQueue.global().asyncAfter(deadline: .now() + limits.killGrace + limits.drainGrace) { [self] in
+            self.complete(reason: "command did not stop after SIGKILL", forcedStatus: SIGKILL)
+        }
     }
 
     private func read(_ handle: FileHandle, _ channel: RunChannel) {
@@ -423,9 +428,9 @@ private final class Run: @unchecked Sendable {
         emitLock.unlock()
     }
 
-    private func complete(reason: String?) {
+    private func complete(reason: String?, forcedStatus: Int32? = nil) {
         lock.lock()
-        guard !finished, let status else {
+        guard !finished, let status = status ?? forcedStatus else {
             lock.unlock()
             return
         }
