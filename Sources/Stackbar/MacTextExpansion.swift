@@ -20,14 +20,6 @@ extension MacSystem {
     }
 }
 
-/// The tap's callback, on the main run loop. It only watches: every event
-/// goes on to the app.
-private let expansionTapCallback: CGEventTapCallBack = { _, type, event, _ in
-    nonisolated(unsafe) let event = event
-    MainActor.assumeIsolated { MacTextExpansion.shared.handle(type, event) }
-    return Unmanaged.passUnretained(event)
-}
-
 /// Watches typing for the keywords plugins registered, and expands one when
 /// it is typed: deletes it with backspaces and runs the plugin's command
 /// (which pastes). Plugins never see keystrokes: the matching happens here,
@@ -55,12 +47,32 @@ final class MacTextExpansion {
     /// Runs the plugin's command for a typed keyword (wired to `CommandCenter`).
     var onExpand: ((CommandKey) -> Void)?
 
-    private var tap: CFMachPort?
-    private var source: CFRunLoopSource?
-    private var trustPoll: Timer?
-    private var promptedForAccess = false
-    /// The listener couldn't be made: said once in the log, not on every retry.
-    private var reportedTapFailure = false
+    private lazy var eventTap = MacEventTap(
+        name: "text expansion",
+        place: .tailAppendEventTap,
+        options: .listenOnly,
+        events: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown],
+        isWanted: { !MacTextExpansion.registry.isEmpty && MacTextExpansion.isEnabled },
+        onStart: { [weak self] in
+            guard let self else { return }
+            self.frontChanged(NSWorkspace.shared.frontmostApplication)
+            self.observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                MainActor.assumeIsolated { MacTextExpansion.shared.frontChanged(app) }
+            })
+        },
+        onStop: { [weak self] in
+            guard let self else { return }
+            self.observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+            self.observers = []
+            self.matcher.reset()
+        },
+        onReset: { [weak self] in self?.matcher.reset() },
+        onEvent: { [weak self] type, event in
+            self?.handle(type, event)
+            return false
+        }
+    )
     private var matcher = TextExpansionMatcher()
     private var excludedFront = false
     private var observers: [NSObjectProtocol] = []
@@ -94,20 +106,7 @@ final class MacTextExpansion {
     /// removes it otherwise.
     func sync(prompting: Bool) {
         matcher.update(Self.registry.live)
-        guard !Self.registry.isEmpty, Self.isEnabled else {
-            removeTap()
-            return
-        }
-        guard tap == nil else { return }
-        guard AXIsProcessTrusted() else {
-            if prompting, !promptedForAccess {
-                promptedForAccess = true
-                _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-            }
-            pollForAccess()
-            return
-        }
-        createTap()
+        eventTap.sync(prompting: prompting)
     }
 
     func status(for pluginID: String) -> ExpansionStatus {
@@ -116,8 +115,7 @@ final class MacTextExpansion {
         let enabled = Self.isEnabled
         let trusted = AXIsProcessTrusted()
         let secure = MacKeyLayer.secureInputHolder()
-        let live = tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false
-        return ExpansionStatus(listening: enabled && live && trusted && secure == nil, keywords: count, turnedOff: !enabled,
+        return ExpansionStatus(listening: enabled && eventTap.isListening && trusted && secure == nil, keywords: count, turnedOff: !enabled,
                                needsAccessibility: !trusted, secureInputApp: secure, taken: Self.registry.taken(for: pluginID))
     }
 
@@ -125,57 +123,7 @@ final class MacTextExpansion {
     var summary: (keywords: Int, plugins: [String], listening: Bool, needsAccessibility: Bool) {
         let live = Self.registry.live
         let names = live.reduce(into: [String]()) { if !$0.contains($1.pluginName) { $0.append($1.pluginName) } }
-        let listening = tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false
-        return (live.count, names, listening, !AXIsProcessTrusted())
-    }
-
-    private func pollForAccess() {
-        guard trustPoll == nil else { return }
-        trustPoll = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
-            MainActor.assumeIsolated {
-                let expansion = MacTextExpansion.shared
-                guard AXIsProcessTrusted() || Self.registry.isEmpty || !Self.isEnabled else { return }
-                expansion.trustPoll?.invalidate()
-                expansion.trustPoll = nil
-                expansion.sync(prompting: false)
-            }
-        }
-    }
-
-    private func createTap() {
-        let types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
-        let mask = types.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
-        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly, eventsOfInterest: mask, callback: expansionTapCallback, userInfo: nil) else {
-            if !reportedTapFailure {
-                reportedTapFailure = true
-                HostLog.shared.write(.warning, "text expansion: could not create the keyboard listener; check Accessibility access")
-            }
-            pollForAccess()
-            return
-        }
-        reportedTapFailure = false
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-        self.tap = tap
-        self.source = source
-        frontChanged(NSWorkspace.shared.frontmostApplication)
-        observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
-            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            MainActor.assumeIsolated { MacTextExpansion.shared.frontChanged(app) }
-        })
-    }
-
-    private func removeTap() {
-        trustPoll?.invalidate()
-        trustPoll = nil
-        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-        if let tap { CGEvent.tapEnable(tap: tap, enable: false); CFMachPortInvalidate(tap) }
-        tap = nil
-        source = nil
-        observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
-        observers = []
-        matcher.reset()
+        return (live.count, names, eventTap.isListening, !AXIsProcessTrusted())
     }
 
     private func frontChanged(_ app: NSRunningApplication?) {
@@ -188,11 +136,8 @@ final class MacTextExpansion {
 
     // MARK: Typing
 
-    fileprivate func handle(_ type: CGEventType, _ event: CGEvent) {
+    private func handle(_ type: CGEventType, _ event: CGEvent) {
         switch type {
-        case .tapDisabledByTimeout, .tapDisabledByUserInput:
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            matcher.reset()
         case .keyDown:
             guard event.getIntegerValueField(.eventSourceUserData) != Self.ownEventMark else { return }
             guard !excludedFront, !matcher.isEmpty else { return }
