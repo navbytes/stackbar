@@ -25,4 +25,4 @@
 - [x] 3.5 App: WidgetKit's placed sizes (at launch, after writes, and when the extension is drawn at a new size); snapshot `sizes`
 - [x] 3.6 Extension: draws the size's tree; `render --png` and text show each size
 - [x] 3.7 Guide and llms.txt
-- [ ] 3.8 After release: give System Monitor, Music, Pomodoro, PR Cockpit and World Clock small and large layouts
+- [x] 3.8 After release: give System Monitor, Music, Pomodoro, PR Cockpit and World Clock small and large layouts

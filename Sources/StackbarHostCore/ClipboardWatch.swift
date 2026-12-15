@@ -2,10 +2,10 @@ import Foundation
 
 /// One clipboard poll shared by every plugin with a `.clipboard` trigger.
 ///
-/// The change count is read twice a second on a queue of its own (the app's
-/// read hops to the main thread), never on a plugin's supervisor, so a busy
-/// main thread can't stall the plugins' message handling, and five plugins
-/// cost one read instead of five. The poll runs only while someone listens.
+/// The change count is read twice a second on a queue of its own, never on
+/// the main thread or a plugin's supervisor, so a slow pasteboard can't stall
+/// the UI or message handling, and five plugins cost one read instead of five.
+/// The poll runs only while someone listens.
 public final class ClipboardWatch: @unchecked Sendable {
     private let interval: Double
     private let read: @Sendable () -> Int

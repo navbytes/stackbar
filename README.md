@@ -260,29 +260,15 @@ only app or widget changes run the Xcode build. The `CI ok` check sums them up a
 
 ## Status
 
-Built and tested on Linux: the protocol, SDK, host core, services, OAuth,
-capability enforcement and approvals, MCP servers, bundles and the index, the
-soak runner, the five examples (Clock, Pomodoro, Todo, Weather, CI Status) and
-the four bundled plugins against a simulated clipboard, battery and calendar.
-
-Still to check on a Mac:
-
-1. **The app** compiles and runs the examples, including the palette, windows,
-   settings and approval sheets.
-2. **The widget** shows snapshots after `xcodegen generate`.
-3. **Signing:** Ed25519 bundles and the Keychain store (CryptoKit and Security
-   only exist on Apple platforms).
-4. **The sandbox:** every helper is signed ad hoc with App Sandbox
-   entitlements from its manifest, by the app and by `stackbarctl`
-   (`STACKBAR_SANDBOX=0` and `--no-sandbox` turn this off for debugging). `.files` paths become file exceptions and `.network` turns on
-   outgoing connections; everything else goes through the host.
-   `SandboxTests` checks this in the macOS CI job.
-5. **The system services:** clipboard reads and paste (with Accessibility),
-   power assertions, battery and EventKit (`openspec/changes/archive/2026-11-12-fluid-plugins`).
-6. **The memory gate:** `stackbarctl soak` PR Cockpit for a day, and watch the
-   host in Activity Monitor.
-
-Known gaps are marked `ponytail:` in the code.
+Stackbar ships notarized macOS 26 (Apple Silicon) builds via GitHub Releases,
+Sparkle auto-updates, and Homebrew (`brew install --cask navbytes/tap/stackbar`),
+backed by 39 reviewed plugins in [navbytes/stackbar-plugins](https://github.com/navbytes/stackbar-plugins).
+The Linux CI job tests the protocol, SDK, host core, services, OAuth, MCP
+servers, bundles and soak runner; the macOS CI job builds and exercises the
+real app, WidgetKit extension, App Sandbox and upgrade path on `macos-26`.
+Manual pre-release verification checklists live in
+[`openspec/mac-checks.md`](openspec/mac-checks.md), and the 0.9 beta → 1.0
+plan lives in [`openspec/changes/launch-phase-4`](openspec/changes/launch-phase-4).
 
 ## License
 
