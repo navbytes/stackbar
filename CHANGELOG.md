@@ -3,6 +3,13 @@
 Each release's section is its release notes on GitHub and in the update
 window. Write for people who use Stackbar, not for the code.
 
+## 0.42.3
+
+### Fixed
+- **Clipboard monitoring no longer stalls Stackbar when another app holds a slow pasteboard.** Reading clipboard changes now happens off the main thread so the palette, panels and menus stay responsive.
+- **Timed-out system commands no longer hold up plugins.** Commands that cannot be stopped immediately after timing out (such as setuid tools like `ps`) now finish after the grace period instead of stalling a plugin for a minute or more.
+- **Crash reporting no longer files upstream plugin errors.** Transient 5xx responses from third-party APIs that plugins talk to are no longer sent as Stackbar error reports.
+
 ## 0.42.2
 
 ### Fixed
