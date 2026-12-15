@@ -221,7 +221,8 @@ Plan: [`archive/2026-11-12-usage-charts`](changes/archive/2026-11-12-usage-chart
 
 Plan: [`archive/2026-11-15-codebase-health`](changes/archive/2026-11-15-codebase-health/)
 
-- [ ] One event-tap lifecycle for `MacKeyLayer`, `MacTextExpansion` and `MacHyperKey`: a refactor that needs a Mac with Accessibility granted to try (hotkeys, text expansion and the Hyper key still fire after it)
+- [x] One event-tap lifecycle (`MacEventTap`) shared by `MacKeyLayer`, `MacTextExpansion` and `MacHyperKey` (built, signed, and booted cleanly with Accessibility granted)
+- [ ] Verify Right ⌘ key layer, snippet text expansion (`;sig`), and Hyper key still fire interactively after the `MacEventTap` refactor
 
 ## raycast-top-issues
 

@@ -8,12 +8,6 @@ import SwiftUI
 /// Marks the events the Hyper key sends, so its own listener lets them by.
 private let hyperEventMarker: Int64 = 0x5374_6B48 // "StkH"
 
-private let hyperTapCallback: CGEventTapCallBack = { _, type, event, _ in
-    nonisolated(unsafe) let event = event
-    let ours = MainActor.assumeIsolated { MacHyperKey.shared.handle(type, event) }
-    return ours ? nil : Unmanaged.passUnretained(event)
-}
-
 /// Caps Lock as ⌃⌥⇧⌘ (`HyperKey` has the how). Runs only while the setting
 /// is on and Accessibility is allowed: without the listener, Caps Lock is
 /// left alone rather than turned into a key that does nothing.
@@ -21,65 +15,35 @@ private let hyperTapCallback: CGEventTapCallBack = { _, type, event, _ in
 final class MacHyperKey {
     static let shared = MacHyperKey()
 
-    private var tap: CFMachPort?
-    private var source: CFRunLoopSource?
+    private lazy var eventTap = MacEventTap(
+        name: "hyper key",
+        place: .headInsertEventTap,
+        options: .defaultTap,
+        events: [.keyDown, .keyUp],
+        isWanted: { [weak self] in self?.isOn ?? false },
+        onStart: { [weak self] in self?.remap(true) },
+        onStop: { [weak self] in
+            self?.state.reset()
+            // A remap left by a crash is cleared on the next launch too.
+            self?.remap(false)
+        },
+        onReset: { [weak self] in self?.state.reset() },
+        onEvent: { [weak self] type, event in self?.handle(type, event) ?? false }
+    )
     private var state = HyperKey.State(escapeOnTap: true)
-    private var trustPoll: Timer?
 
     var isOn: Bool { UserDefaults.standard.bool(forKey: HyperKey.defaultsKey) }
-    var listening: Bool { tap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false }
+    var listening: Bool { eventTap.isListening }
 
     /// Matches the listener and the remap to the setting.
     func sync() {
         state.escapeOnTap = UserDefaults.standard.object(forKey: HyperKey.escapeDefaultsKey) as? Bool ?? true
-        guard isOn else {
-            stop()
-            return
-        }
-        guard tap == nil else { return }
-        guard AXIsProcessTrusted() else {
-            pollForAccess()
-            return
-        }
-        let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
-        guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-                                          eventsOfInterest: CGEventMask(mask), callback: hyperTapCallback, userInfo: nil) else {
-            HostLog.shared.write(.warning, "hyper key: could not create the keyboard listener; check Accessibility access")
-            pollForAccess()
-            return
-        }
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-        self.tap = tap
-        self.source = source
-        remap(true)
+        eventTap.sync()
     }
 
     /// Puts Caps Lock back and stops listening (setting off, or quitting).
     func stop() {
-        trustPoll?.invalidate()
-        trustPoll = nil
-        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-        if let tap { CGEvent.tapEnable(tap: tap, enable: false); CFMachPortInvalidate(tap) }
-        tap = nil
-        source = nil
-        state.reset()
-        // A remap left by a crash is cleared on the next launch too.
-        remap(false)
-    }
-
-    private func pollForAccess() {
-        guard trustPoll == nil else { return }
-        trustPoll = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
-            MainActor.assumeIsolated {
-                let hyper = MacHyperKey.shared
-                guard AXIsProcessTrusted() || !hyper.isOn else { return }
-                hyper.trustPoll?.invalidate()
-                hyper.trustPoll = nil
-                hyper.sync()
-            }
-        }
+        eventTap.stop()
     }
 
     /// Whether Caps Lock may still be remapped by us: set when we remap it,
@@ -118,12 +82,8 @@ final class MacHyperKey {
 
     // MARK: Presses
 
-    fileprivate func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
+    private func handle(_ type: CGEventType, _ event: CGEvent) -> Bool {
         switch type {
-        case .tapDisabledByTimeout, .tapDisabledByUserInput:
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            state.reset()
-            return false
         case .keyDown, .keyUp:
             if event.getIntegerValueField(.eventSourceUserData) == hyperEventMarker { return false }
             let code = event.getIntegerValueField(.keyboardEventKeycode)
