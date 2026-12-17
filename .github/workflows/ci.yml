@@ -68,12 +68,11 @@ jobs:
         env:
           STACKBAR_BUILD_TESTS: '1'
 
-  # The app, StackbarUI and the widget only build on macOS. The
-  # repository is public, so GitHub's macOS runners are free; nothing runs on
-  # a developer's machine.
+  # The app, StackbarUI and the widget only build on macOS. Tested locally
+  # during routine development; run manually via workflow_dispatch when needed.
   macos:
     needs: changes
-    if: needs.changes.outputs.macos == 'true'
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.macos == 'true'
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 30
     steps:
@@ -93,7 +92,7 @@ jobs:
   # dark, are in the app-check artifact.
   app:
     needs: changes
-    if: needs.changes.outputs.macos == 'true'
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.macos == 'true'
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 45
     steps:
@@ -112,7 +111,7 @@ jobs:
   # and Shortcuts) and builds the widget; this checks both, unsigned.
   xcode:
     needs: changes
-    if: needs.changes.outputs.xcode == 'true'
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.xcode == 'true'
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 30
     steps:

@@ -1,30 +1,21 @@
 name: Benchmark
 
 # Times Stackbar on a clean macOS runner: launch, plugins ready, palette
-# open, search answers and idle memory (Benchmark.swift). Runs after each
-# release and from the Actions tab; the numbers land in the run summary and
-# in benchmark.json, which the site quotes.
+# open, search answers and idle memory (Benchmark.swift). Run by hand from the
+# Actions tab; the numbers land in the run summary and in benchmark.json.
 
 on:
   workflow_dispatch:
-  workflow_run:
-    workflows: [Release]
-    types: [completed]
 
 permissions:
   contents: read
 
 jobs:
   benchmark:
-    # After each release in navbytes/stackbar; an organization's copy runs it
-    # by hand, or after releases with vars.BENCHMARK_RELEASES set to 'true'.
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && (github.repository == 'navbytes/stackbar' || vars.BENCHMARK_RELEASES == 'true'))
     runs-on: ${{ vars.MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Build
         run: scripts/bundle.sh
