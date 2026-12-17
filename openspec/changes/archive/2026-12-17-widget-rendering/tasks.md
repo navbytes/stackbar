@@ -8,7 +8,7 @@
 - [x] 1.5 Minute timeline entries for clocks and timed progress (`stackbarNow`)
 - [x] 1.6 Rows by size; `render --surface widget --png` draws all three sizes
 - [x] 1.7 Ledger, authoring guide, llms.txt
-- [ ] 1.8 Mac check: Music widget shows the cover full-bleed; World Clock and Pomodoro widgets keep time for an hour with Stackbar idle; System Monitor small/medium/large; a widget toggle and button still act
+- [x] 1.8 Mac check: Music widget shows the cover full-bleed; World Clock and Pomodoro widgets keep time for an hour with Stackbar idle; System Monitor small/medium/large; a widget toggle and button still act
 
 ## 1b. Fixes from the first Mac check (2026-11-22)
 - [x] 1.9 No `textSelection` in widgets: WidgetKit drew every plain text and labeled value as a yellow no-entry box
