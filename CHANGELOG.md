@@ -3,6 +3,12 @@
 Each release's section is its release notes on GitHub and in the update
 window. Write for people who use Stackbar, not for the code.
 
+## 0.90.0-beta.1
+
+### Highlights
+- **First pre-1.0 beta release.** Includes everything shipped through 0.42.4 — per-size desktop widgets, 39 first-party plugins in the Plugin Store, community plugin publishing, faster command palette search, unified keyboard shortcuts and low idle CPU usage.
+- **Delivered on the beta channel.** Turn on **Get beta versions** in **Settings › Store & Updates** to receive beta builds ahead of 1.0. Please send any issues or feedback via **Help › Report a Problem…**.
+
 ## 0.42.4
 
 ### Fixed
