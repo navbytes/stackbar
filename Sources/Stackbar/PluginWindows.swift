@@ -15,6 +15,7 @@ final class PluginWindows: NSObject, NSWindowDelegate {
 
     private var windows: [String: NSWindow] = [:]
     @ObservationIgnored private var controllers: [ObjectIdentifier: PluginController] = [:]
+    @ObservationIgnored var onWindowClosed: ((NSWindow) -> Void)?
 
     func isOpen(_ pluginID: String) -> Bool {
         windows[pluginID] != nil
@@ -94,6 +95,7 @@ final class PluginWindows: NSObject, NSWindowDelegate {
             controller.setVisible(.window, false)
             windows[controller.pluginID] = nil
         }
+        onWindowClosed?(window)
         updatePresence(excluding: window)
     }
 }

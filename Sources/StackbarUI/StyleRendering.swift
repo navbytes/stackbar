@@ -103,12 +103,65 @@ extension View {
     }
 }
 
+/// A timeline schedule that ticks at `interval` (optionally phase-aligned to
+/// `anchor`) up to `end`, emits `end` as the final tick, and then terminates so
+/// completed timers and progress bars stop waking SwiftUI.
+struct BoundedTimelineSchedule: TimelineSchedule, Sendable {
+    let end: Date
+    let interval: TimeInterval
+    var anchor: Date?
+
+    func entries(from startDate: Date, mode: Mode) -> Entries {
+        let step = max(interval.isFinite ? interval : 1, mode == .lowFrequency ? 1 : 1.0 / 30)
+        return Entries(start: startDate, end: end, interval: step, anchor: anchor)
+    }
+
+    struct Entries: Sequence, IteratorProtocol {
+        private var nextDate: Date?
+        private let end: Date
+        private let interval: TimeInterval
+        private let anchor: Date?
+        private var emittedStart = false
+
+        init(start: Date, end: Date, interval: TimeInterval, anchor: Date?) {
+            self.end = end
+            self.interval = interval
+            self.anchor = anchor
+            self.nextDate = start < end ? start : nil
+        }
+
+        mutating func next() -> Date? {
+            guard let current = nextDate else { return nil }
+            if current >= end {
+                nextDate = nil
+                return end
+            }
+            let candidate: Date
+            if !emittedStart, let anchor {
+                emittedStart = true
+                if current < anchor {
+                    candidate = anchor
+                } else {
+                    let steps = floor(current.timeIntervalSince(anchor) / interval) + 1
+                    candidate = anchor.addingTimeInterval(steps * interval)
+                }
+            } else {
+                emittedStart = true
+                candidate = current.addingTimeInterval(interval)
+            }
+            nextDate = candidate >= end ? end : candidate
+            return current
+        }
+    }
+}
+
 /// A fraction from a fixed value, or from the clock through a `TimeRange`,
-/// redrawn every frame until the range ends.
+/// redrawn on a bounded cadence until the range ends.
 struct TimedFraction<Content: View>: View {
     let value: Double
     let total: Double
     let timing: TimeRange?
+    var minimumInterval: TimeInterval?
     @ViewBuilder let content: (Double) -> Content
 
     @Environment(\.stackbarSnapshot) private var snapshot
@@ -119,12 +172,26 @@ struct TimedFraction<Content: View>: View {
             // One frame (a snapshot, a widget entry): as of the moment shown.
             content(timing.fraction(at: now ?? Date()))
         } else if let timing {
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: Date() >= timing.end)) { context in
+            let interval = Self.interval(for: timing, minimum: minimumInterval)
+            TimelineView(BoundedTimelineSchedule(end: timing.end, interval: interval, anchor: timing.start)) { context in
                 content(timing.fraction(at: context.date))
             }
         } else {
             content(total > 0 ? min(max(value, 0), total) / total : 0)
         }
+    }
+
+    nonisolated static func interval(for timing: TimeRange, minimum: TimeInterval? = nil) -> TimeInterval {
+        let duration = timing.end.timeIntervalSince(timing.start)
+        let natural: TimeInterval
+        if duration <= 15 {
+            natural = 1.0 / 15
+        } else if duration <= 120 {
+            natural = 0.25
+        } else {
+            natural = 1.0
+        }
+        return max(natural, minimum ?? 0)
     }
 }
 

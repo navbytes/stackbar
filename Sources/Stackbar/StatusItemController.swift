@@ -12,6 +12,7 @@ import StackbarUI
 @MainActor
 final class StatusItemController: NSObject, NSPopoverDelegate {
     let controller: PluginController
+    private let model: AppModel
     private let windows: PluginWindows
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
@@ -39,6 +40,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
 
     init(controller: PluginController, model: AppModel, windows: PluginWindows) {
         self.controller = controller
+        self.model = model
         self.windows = windows
         hosting = PassthroughHostingView(rootView: StatusItemContent(controller: controller))
         super.init()
@@ -52,13 +54,6 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         popover.behavior = .transient
         popover.animates = false
         popover.delegate = self
-        let panel = NSHostingController(rootView: PanelView(controller: controller, model: model, windows: windows))
-        // The popover follows SwiftUI's size as the panel's content changes.
-        // Without this it kept the size it had before the first layout, so the
-        // 380-point panel sometimes drew shifted left and clipped until it was
-        // reopened.
-        panel.sizingOptions = [.preferredContentSize]
-        popover.contentViewController = panel
         if let button = statusItem.button {
             button.target = self
             button.action = #selector(togglePanel(_:))
@@ -88,6 +83,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         hotKey?.unregister()
         hotKey = nil
         popover.close()
+        popover.contentViewController = nil
         NSStatusBar.system.removeStatusItem(statusItem)
     }
 
@@ -103,14 +99,29 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         present(relativeTo: button.bounds, of: button)
     }
 
+    /// Mounts the panel only while open so closed popovers do not keep
+    /// SwiftUI animations or timelines ticking in the background.
+    private func attachPanel() -> NSHostingController<PanelView> {
+        if let existing = popover.contentViewController as? NSHostingController<PanelView> {
+            return existing
+        }
+        let panel = NSHostingController(rootView: PanelView(controller: controller, model: model, windows: windows))
+        // The popover follows SwiftUI's size as the panel's content changes.
+        // Without this it kept the size it had before the first layout, so the
+        // 380-point panel sometimes drew shifted left and clipped until it was
+        // reopened.
+        panel.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = panel
+        return panel
+    }
+
     private func present(relativeTo rect: NSRect, of view: NSView) {
+        let panel = attachPanel()
         // Size the popover from a fresh layout before it appears, so it
         // opens at the panel's real size, not the one from its last close.
-        if let content = popover.contentViewController?.view {
-            content.layoutSubtreeIfNeeded()
-            let size = content.fittingSize
-            if size.width > 0, size.height > 0 { popover.contentSize = size }
-        }
+        panel.view.layoutSubtreeIfNeeded()
+        let size = panel.view.fittingSize
+        if size.width > 0, size.height > 0 { popover.contentSize = size }
         NSApp.activate(ignoringOtherApps: true)
         shownAt = Date()
         // The popover's window is reused after the first show, so this
@@ -262,6 +273,7 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         shownAt = nil
         caretAnchor.orderOut(nil)
+        popover.contentViewController = nil
         controller.setVisible(.panel, false)
     }
 }
