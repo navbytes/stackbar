@@ -3,6 +3,13 @@
 Each release's section is its release notes on GitHub and in the update
 window. Write for people who use Stackbar, not for the code.
 
+## 0.42.4
+
+### Fixed
+- **Stackbar stays quiet when panels and windows are closed.** Menu-bar popovers, floating panels, Settings and the Plugin Store now tear down their views as soon as they close, so animated icons and live panels no longer use CPU in the background.
+- **Finished timers and progress indicators stop redrawing.** Countdowns and timed progress bars now stop ticking once they reach the end, and menu-bar progress rings update once a second instead of 30 times a second.
+- **More reliable keyboard shortcuts and remaps.** Key layers, text expansion and Hyper Key now share one event tap, improving recovery when macOS temporarily pauses keyboard taps.
+
 ## 0.42.3
 
 ### Fixed
