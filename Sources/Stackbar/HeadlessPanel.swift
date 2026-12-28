@@ -51,9 +51,14 @@ final class HeadlessPanelController: NSObject, NSWindowDelegate {
     }
 
     func hide() {
-        guard let panel, panel.isVisible else { return }
+        guard let panel else { return }
+        let wasVisible = panel.isVisible
+        panel.delegate = nil
         panel.orderOut(nil)
-        controller.setVisible(.panel, false)
+        panel.contentViewController = nil
+        self.panel = nil
+        self.idealSize = nil
+        if wasVisible { controller.setVisible(.panel, false) }
     }
 
     /// Sizes the panel to its content on the next turn of the run loop,

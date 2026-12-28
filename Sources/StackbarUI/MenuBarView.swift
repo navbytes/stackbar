@@ -77,7 +77,7 @@ struct MenuBarNode: View {
                 Text(value).foregroundStyle(tint(role))
             }
         case .progress(let value, let total, _, let role, _, let timing):
-            TimedFraction(value: value, total: total, timing: timing) { fraction in
+            TimedFraction(value: value, total: total, timing: timing, minimumInterval: 1) { fraction in
                 RingView(fraction: fraction, paint: AnyShapeStyle(tint(role)), lineWidth: 2, track: Color.primary.opacity(0.25))
             }
             .frame(width: 12, height: 12)
@@ -127,7 +127,7 @@ struct MenuBarTimer: View {
     let countsDown: Bool
 
     var body: some View {
-        TimelineView(.periodic(from: range.start, by: 1)) { context in
+        TimelineView(BoundedTimelineSchedule(end: range.end, interval: 1, anchor: range.start)) { context in
             Text(range.clock(at: min(context.date, range.end), countsDown: countsDown))
                 .font(.system(size: 13).monospacedDigit())
         }

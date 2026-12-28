@@ -33,6 +33,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             UNUserNotificationCenter.current().delegate = NotificationRouter.shared
         }
         model.onPluginsChanged = { [weak self] in self?.syncItems() }
+        windows.onWindowClosed = { [weak self] window in
+            if window === self?.settingsWindow { self?.settingsWindow = nil }
+            if window === self?.storeWindow { self?.storeWindow = nil }
+        }
         model.start()
         _ = palette
         syncItems()
