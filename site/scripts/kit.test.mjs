@@ -15,7 +15,7 @@ test('a reshaped Design.swift fails loudly instead of drifting', () => {
 
 test('the store and version are read from the app', () => {
   assert.match(readStore().indexURL, /index\.json$/);
-  assert.match(readVersion(), /^\d+\.\d+\.\d+$/);
+  assert.match(readVersion(), /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
 });
 
 test('the brand gradients come from the app icon', () => {
