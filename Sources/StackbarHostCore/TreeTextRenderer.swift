@@ -125,6 +125,12 @@ public enum TreeTextRenderer {
         case .editor(let editor):
             let body = editor.text.isEmpty ? [editor.placeholder ?? ""] : editor.text.components(separatedBy: "\n")
             return [pad + "Editor" + (editor.markdown == true ? " (markdown)" : "") + tag(editor.action)] + body.map { pad + "  " + $0 }
+        case .terminal(let terminal):
+            var detail: [String] = []
+            if let command = terminal.command, !command.isEmpty { detail.append(command.joined(separator: " ")) }
+            if let dir = terminal.workingDirectory, !dir.isEmpty { detail.append("in \(dir)") }
+            let suffix = detail.isEmpty ? "" : " (" + detail.joined(separator: " ") + ")"
+            return [pad + "Terminal \(terminal.session)" + suffix]
         case .tappable(let content, let action, let confirm):
             return [pad + "(\(content.plainText))" + tag(action) + asks(confirm)]
         }

@@ -144,6 +144,10 @@ final class PluginController: Identifiable {
     var isWaitingForApproval: Bool { !pendingApproval.isEmpty }
     /// Granted `.context`: commands get what the user was in.
     var readsContext: Bool { manifest?.capabilities.contains(.context) == true && !pendingApproval.contains(.context) }
+    /// Granted `.terminal`: allowed to host live embedded PTY sessions.
+    var hasTerminalAccess: Bool { manifest?.capabilities.contains(.terminal) == true && !pendingApproval.contains(.terminal) }
+    /// Renderer bridged into `StackbarUI` for `ViewNode.terminal`.
+    var terminalRenderer: TerminalRenderer? { model?.terminals.renderer(for: self) }
 
     /// A declared command now resolves to another program: show the
     /// approval again, and stop granting that command until the user agrees.
@@ -268,6 +272,7 @@ final class PluginController: Identifiable {
     }
 
     func stop() async {
+        model?.terminals.closeAll(pluginID: pluginID)
         // A build still running for this plugin must not start it afterwards.
         loadGeneration += 1
         buildTicket?.cancel()

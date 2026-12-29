@@ -63,8 +63,10 @@ final class PluginWindows: NSObject, NSWindowDelegate {
             show(window)
             return
         }
+        let isTerminal = (controller.window ?? controller.panel)?.containsTerminal == true
+        let initialRect = isTerminal ? NSRect(x: 0, y: 0, width: 780, height: 520) : NSRect(x: 0, y: 0, width: 560, height: 640)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 640),
+            contentRect: initialRect,
             styleMask: [.titled, .closable, .resizable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -106,7 +108,13 @@ struct PluginWindowView: View {
 
     var body: some View {
         Group {
-            if let node = controller.window ?? controller.panel, node.containsEditor {
+            if let node = controller.window ?? controller.panel, node.containsTerminal {
+                // A terminal scrolls itself and sits flush against the window edges.
+                NodeView(node: node, send: controller.send)
+                    .environment(\.stackbarTerminalFills, true)
+                    .environment(\.stackbarEditorFills, node.containsEditor)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if let node = controller.window ?? controller.panel, node.containsEditor {
                 // An editor scrolls itself and takes the window's height.
                 NodeView(node: node, send: controller.send)
                     .environment(\.stackbarEditorFills, true)
@@ -129,6 +137,7 @@ struct PluginWindowView: View {
         .frame(minWidth: Self.minSize.width, minHeight: Self.minSize.height)
         .environment(\.stackbarImageData, AppModel.previewImages(for: controller))
         .environment(\.stackbarRemoteImage, controller.remoteImages)
+        .environment(\.stackbarTerminal, controller.terminalRenderer)
     }
 }
 /// The title bar's "Keep on top" pin: a pinned window floats above other

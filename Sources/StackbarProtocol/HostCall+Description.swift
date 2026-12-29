@@ -63,6 +63,8 @@ extension HostCall {
         case .chooseFolder: return "choosing a folder"
         case .grantedFolders: return "reading the folders you chose"
         case .pluginWindow(let request): return "\(request.action == .hide ? "hiding" : "showing") its window"
+        case .terminalSend(let session, _): return "sending input to terminal \(session)"
+        case .terminalClose(let session): return "closing terminal \(session)"
         }
     }
 
@@ -99,6 +101,7 @@ extension HostCall {
         case .saveCalendarEvent: return (.calendarWrite, "add calendar events")
         case .writableCalendars: return (.calendarWrite, "list your calendars")
         case .openInTerminal: return (.terminal, "open a command in the terminal")
+        case .terminalSend: return (.terminal, "send input to an embedded terminal")
         case .recognizeText: return (.clipboard, "read text in a clipboard image")
         case .captureScreenText: return (.screenText, "read text on the screen")
         case .sensors: return (.sensors, "read temperatures and fans")
@@ -106,7 +109,7 @@ extension HostCall {
         case .createReminderList, .saveReminder, .deleteReminder: return (.reminders, "change your reminders")
         case .storageSet, .secret, .http, .oauthToken, .publish, .notify, .alert, .playSound,
              .openURL, .open, .copy, .run, .cancelRun, .chooseFile, .saveFile, .resolveApplication, .hud,
-             .pickColor, .define, .chooseFolder, .grantedFolders, .pluginWindow:
+             .pickColor, .define, .chooseFolder, .grantedFolders, .pluginWindow, .terminalClose:
             return nil
         }
     }
@@ -119,7 +122,7 @@ extension HostCall {
 public struct RateBudget: Equatable, Sendable {
     public enum Pool: String, CaseIterable, Sendable {
         case requests, notifications, alerts, sounds, huds, systemActions, filePanels,
-             appSwitching, calendarWrites, terminals, textReads, windowArrangements
+             appSwitching, calendarWrites, terminals, terminalInput, textReads, windowArrangements
 
         /// Calls allowed per plugin in `window` seconds.
         public var limit: Int {
@@ -134,6 +137,7 @@ public struct RateBudget: Equatable, Sendable {
             case .appSwitching: return 120
             case .calendarWrites: return 30
             case .terminals: return 5
+            case .terminalInput: return 60
             case .textReads: return 30
             case .windowArrangements: return 120
             }
@@ -154,6 +158,7 @@ public struct RateBudget: Equatable, Sendable {
             case .appSwitching: return "`activateApp`, `hideApp`, `focusWindow`, `pressMenuItem`"
             case .calendarWrites: return "`saveCalendarEvent`"
             case .terminals: return "`openInTerminal`"
+            case .terminalInput: return "`terminalSend`"
             case .textReads: return "`recognizeText`, `captureScreenText`"
             case .windowArrangements: return "`arrangeWindows`"
             }
@@ -202,13 +207,14 @@ extension HostCall {
         case .pluginWindow: return RateBudget(.appSwitching, "window changes")
         case .saveCalendarEvent: return RateBudget(.calendarWrites, "calendar changes")
         case .openInTerminal: return RateBudget(.terminals, "terminals")
+        case .terminalSend: return RateBudget(.terminalInput, "terminal writes")
         case .recognizeText, .captureScreenText: return RateBudget(.textReads, "text reads")
         case .arrangeWindows: return RateBudget(.windowArrangements, "window arrangements")
         case .storageSet, .secret, .oauthToken, .publish, .openURL, .open, .copy, .clipboardRead, .clipboardWrite,
              .paste, .keepAwake, .systemStatus, .calendarEvents, .run, .cancelRun, .context, .finderSelection,
              .resolveApplication, .windows, .runningApps, .setKeyLayer, .keyLayerStatus, .reminderAccess,
              .reminderLists, .createReminderList, .reminders, .saveReminder, .deleteReminder, .installedApps,
-             .findFiles, .setExpansions, .expansionStatus, .menuItems, .define, .writableCalendars, .sensors, .grantedFolders:
+             .findFiles, .setExpansions, .expansionStatus, .menuItems, .define, .writableCalendars, .sensors, .grantedFolders, .terminalClose:
             return nil
         }
     }
@@ -245,7 +251,7 @@ extension HostCall {
              .clipboardWrite, .paste, .keepAwake, .systemStatus, .cancelRun, .context, .finderSelection,
              .resolveApplication, .windows, .runningApps, .activateApp, .hideApp, .setKeyLayer, .keyLayerStatus,
              .installedApps, .findFiles, .hud, .setExpansions, .expansionStatus, .focusWindow, .menuItems,
-             .pressMenuItem, .define, .openInTerminal, .recognizeText, .sensors, .grantedFolders, .pluginWindow:
+             .pressMenuItem, .define, .openInTerminal, .recognizeText, .sensors, .grantedFolders, .pluginWindow, .terminalSend, .terminalClose:
             return Self.defaultReplyTimeout
         }
     }

@@ -10,6 +10,7 @@ DERIVED=build/xcode-check
 xcodegen generate --quiet
 xcodebuild -quiet -project Stackbar.xcodeproj -scheme Stackbar -configuration Debug \
     -destination 'platform=macOS' -derivedDataPath "$DERIVED" \
+    -skipPackagePluginValidation \
     CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build
 APP="$DERIVED/Build/Products/Debug/Stackbar.app"
 METADATA="$APP/Contents/Resources/Metadata.appintents"

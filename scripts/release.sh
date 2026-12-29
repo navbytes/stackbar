@@ -38,6 +38,7 @@ for attempt in 1 2 3 4 5; do
 done
 xcodebuild -quiet -project Stackbar.xcodeproj -scheme Stackbar -configuration Release \
     -destination 'platform=macOS,arch=arm64' -derivedDataPath "$DERIVED" \
+    -skipPackagePluginValidation \
     CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" DEVELOPMENT_TEAM="" build
 rm -rf "$APP"
 mkdir -p "$BUILD"

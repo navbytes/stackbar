@@ -15,6 +15,70 @@ struct SnapshotEditor: View {
     }
 }
 
+/// A `terminal` where it can't run live: a widget, a snapshot, or a build
+/// without SwiftTerm. Shows a clean monospaced preview frame.
+struct SnapshotTerminal: View {
+    let terminal: TerminalNode
+
+    private var background: Color {
+        terminal.theme?.background.flatMap(Self.hexColor) ?? Color(red: 0.09, green: 0.10, blue: 0.12)
+    }
+
+    private var foreground: Color {
+        terminal.theme?.foreground.flatMap(Self.hexColor) ?? Color(red: 0.90, green: 0.92, blue: 0.95)
+    }
+
+    private var cursor: Color {
+        terminal.theme?.cursor.flatMap(Self.hexColor) ?? Color(red: 0.45, green: 0.78, blue: 0.98)
+    }
+
+    var body: some View {
+        let dir = terminal.workingDirectory ?? "~"
+        let cmd = terminal.command?.joined(separator: " ") ?? ""
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "terminal.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(foreground.opacity(0.55))
+                Text(dir)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(foreground.opacity(0.65))
+                    .lineLimit(1)
+                Spacer()
+                Text(terminal.session)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundStyle(foreground.opacity(0.4))
+            }
+            HStack(spacing: 4) {
+                Text("$")
+                    .foregroundStyle(cursor)
+                Text(cmd)
+                    .foregroundStyle(foreground)
+                    .lineLimit(1)
+                Rectangle()
+                    .fill(cursor)
+                    .frame(width: 7, height: 13)
+            }
+            .font(.system(size: CGFloat(terminal.fontSize ?? TerminalNode.defaultFontSize), design: .monospaced))
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(background)
+    }
+
+    private static func hexColor(_ hex: String) -> Color? {
+        var cleaned = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.hasPrefix("#") { cleaned.removeFirst() }
+        guard cleaned.count == 6, let value = UInt32(cleaned, radix: 16) else { return nil }
+        return Color(
+            red: Double((value >> 16) & 0xFF) / 255,
+            green: Double((value >> 8) & 0xFF) / 255,
+            blue: Double(value & 0xFF) / 255
+        )
+    }
+}
+
 /// A text field as `Snapshot` draws it: AppKit's field doesn't render off
 /// screen, so a PNG would show a placeholder block instead.
 struct SnapshotField: View {

@@ -49,6 +49,10 @@ public final class HostServices: Sendable {
         public var approvalNeeded: @Sendable (_ pluginID: String) -> Void
         /// Shows, hides or toggles a plugin's window.
         public var window: @Sendable (_ pluginID: String, _ request: WindowRequest) -> Void
+        /// Sends input text to a live embedded terminal session owned by the plugin.
+        public var terminalSend: @Sendable (_ pluginID: String, _ session: String, _ text: String) async throws -> Void
+        /// Closes and terminates an embedded terminal session owned by the plugin.
+        public var terminalClose: @Sendable (_ pluginID: String, _ session: String) -> Void
 
         public init(
             notify: @escaping @Sendable (HostNotification) -> Void = { _ in },
@@ -61,10 +65,14 @@ public final class HostServices: Sendable {
             secretMissing: @escaping @Sendable (String, String) -> Void = { _, _ in },
             system: any SystemServices = UnsupportedSystem(),
             approvalNeeded: @escaping @Sendable (String) -> Void = { _ in },
-            window: @escaping @Sendable (String, WindowRequest) -> Void = { _, _ in }
+            window: @escaping @Sendable (String, WindowRequest) -> Void = { _, _ in },
+            terminalSend: @escaping @Sendable (String, String, String) async throws -> Void = { _, _, _ in throw SystemServiceError("embedded terminals are not available on this platform") },
+            terminalClose: @escaping @Sendable (String, String) -> Void = { _, _ in }
         ) {
             self.approvalNeeded = approvalNeeded
             self.window = window
+            self.terminalSend = terminalSend
+            self.terminalClose = terminalClose
             self.notify = notify
             self.alert = alert
             self.playSound = playSound
@@ -369,6 +377,15 @@ public final class HostServices: Sendable {
         case .openInTerminal(let command, let title):
             return await perform { try await self.platform.system.openInTerminal(command, title: title.map { String($0.prefix(80)) }) }
 
+        case .terminalSend(let session, let text):
+            return await perform { try await self.platform.terminalSend(granted.id, session, text) }
+
+        case .terminalClose(let session):
+            let trimmed = session.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, trimmed.count <= 128 else { return .failure("terminalClose needs a session id (1 to 128 characters)") }
+            platform.terminalClose(granted.id, trimmed)
+            return .ok
+
         case .recognizeText(let imageID, let languages):
             return await answer(HostReplies.recognizedText) { try await self.platform.system.recognizeText(imageID: imageID, languages: languages.map { Array($0.prefix(8)) }) }
 
@@ -614,6 +631,11 @@ extension HostServices {
         switch call {
         case .saveCalendarEvent(let draft): return draft.problem
         case .openInTerminal(let command, _): return terminalProblem(command)
+        case .terminalSend(let session, let text):
+            let trimmed = session.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, trimmed.count <= 128 else { return "terminalSend needs a session id (1 to 128 characters)" }
+            guard text.utf8.count <= TerminalNode.maxSendBytes else { return "terminalSend accepts at most \(TerminalNode.maxSendBytes) bytes" }
+            return nil
         case .pressMenuItem(_, let path):
             return !path.isEmpty && path.count <= MenuSnapshot.maxDepth + 1 ? nil : "a menu path has 1 to \(MenuSnapshot.maxDepth + 1) titles"
         case .arrangeWindows(let placements, _):

@@ -514,6 +514,91 @@ public struct TextEditor: StackbarView {
     }
 }
 
+/// An embedded interactive terminal backed by a real pseudo-terminal owned by
+/// the host. Sessions stay alive by `session` across window/popover closes and
+/// tab switches until closed with `Stackbar.terminalClose(session:)` or the
+/// plugin stops. Needs `.terminal` in the manifest's capabilities.
+/// Stackbar 0.91.0.
+public struct Terminal: StackbarView {
+    var session: String
+    var command: [String]?
+    var workingDirectory: String?
+    var environment: [String: String]?
+    var fontSize: Double?
+    var theme: TerminalTheme?
+    var minHeight: Double?
+    var focus: Bool
+    var onTitle: (@MainActor (String) async throws -> Void)?
+    var onDirectory: (@MainActor (String) async throws -> Void)?
+    var onExit: (@MainActor (Int) async throws -> Void)?
+    var onBell: (@MainActor () async throws -> Void)?
+
+    public init(
+        session: String,
+        command: [String]? = nil,
+        workingDirectory: String? = nil,
+        environment: [String: String]? = nil,
+        fontSize: Double? = nil,
+        theme: TerminalTheme? = nil,
+        minHeight: Double? = nil,
+        focus: Bool = false,
+        onTitle: (@MainActor (String) async throws -> Void)? = nil,
+        onDirectory: (@MainActor (String) async throws -> Void)? = nil,
+        onExit: (@MainActor (Int) async throws -> Void)? = nil,
+        onBell: (@MainActor () async throws -> Void)? = nil
+    ) {
+        self.session = session
+        self.command = command
+        self.workingDirectory = workingDirectory
+        self.environment = environment
+        self.fontSize = fontSize
+        self.theme = theme
+        self.minHeight = minHeight
+        self.focus = focus
+        self.onTitle = onTitle
+        self.onDirectory = onDirectory
+        self.onExit = onExit
+        self.onBell = onBell
+    }
+
+    public func resolve(in context: RenderContext) -> [ViewNode] {
+        let titleID = onTitle.map { handler in
+            context.register("terminal/\(session)/title") { value in
+                if case .text(let title) = value { try await handler(title) }
+            }
+        }
+        let directoryID = onDirectory.map { handler in
+            context.register("terminal/\(session)/directory") { value in
+                if case .text(let path) = value { try await handler(path) }
+            }
+        }
+        let exitID = onExit.map { handler in
+            context.register("terminal/\(session)/exit") { value in
+                if case .number(let code) = value { try await handler(Int(code)) }
+            }
+        }
+        let bellID = onBell.map { handler in
+            context.register("terminal/\(session)/bell") { _ in
+                try await handler()
+            }
+        }
+        return [.terminal(TerminalNode(
+            session: session,
+            command: command,
+            workingDirectory: workingDirectory,
+            environment: environment,
+            fontSize: fontSize,
+            theme: theme,
+            minHeight: minHeight,
+            focus: focus ? true : nil,
+            onTitle: titleID,
+            onDirectory: directoryID,
+            onExit: exitID,
+            onBell: bellID
+        ))]
+    }
+}
+
 /// A one-line text input. `onSubmit` gets the text when the user presses return,
 /// and the field then goes back to `text`: an add field (`text: ""`) clears for
 /// the next entry, and an edit field shows whatever the plugin renders next.

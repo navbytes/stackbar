@@ -364,6 +364,13 @@ for a form to flag. Errors name the placeholder that failed.
   A new `document` swaps the text; the same one keeps the user's. `markdown` styles headings,
   emphasis, code, quotes, lists and task boxes as typed and adds ⌘B ⌘I ⇧⌘X ⌘E ⌘K, ⌘Return (tick),
   Return (next item) and Tab. In a window it fills the window; in the panel it is `minHeight` tall.
+- `Terminal(session: tab.id, command: nil, workingDirectory: "~/repos", fontSize: 13, theme: theme, focus: true, onTitle: { … }, onDirectory: { … }, onExit: { code in … }, onBell: { … })`
+  embeds a live interactive pseudo-terminal inside the plugin's window or panel (needs `.terminal`,
+  minimumStackbar `0.91.0`). Sessions live in the host keyed by `session` across window/popover close
+  and tab switches until closed with `Stackbar.terminalClose(session:)` or the plugin stops. Leave
+  `command` nil for the user's login shell, or pass `[program, args…]` (never run through `sh -c`).
+  `TerminalTheme(background:, foreground:, cursor:, selection:, palette:)` sets `#RRGGBB` colors and
+  16 ANSI colors. In a window it fills the frame edge-to-edge; in the panel it is at least 120 pt tall.
 
 Roles: `.primary .secondary .accent .success .warning .critical`. Without
 styling the host picks colors and sizes per surface and appearance, which is
@@ -474,6 +481,7 @@ Action ids come from content: `button/<title>`, `toggle/<title>`,
 | `try await Stackbar.open(url, with: "com.apple.Safari")`; links other than https, http, mailto, tel, meeting apps and Stackbar's own `stackbar://store/<plugin-id>` and `stackbar://settings` pages (0.25.0), and files or folders, with either `open` (`Stackbar.open(url)` from 0.33.0; before, it opened only the links that need nothing) | `.openURLs(schemes: ["slack"])`; `["*"]` for any scheme and paths |
 | `try await Stackbar.run("brew", ["outdated", "--json=v2"], timeout: .seconds(120))` returns `RunResult` (status, stdout, stderr, text, truncated, timedOut); a non-zero exit is not thrown | `.run(commands: ["brew"])` |
 | `try await Stackbar.openInTerminal(["docker", "exec", "-it", id, "sh"], title: "web")` opens the user's terminal app running that program; the host quotes every word, so nothing is read as shell; at most 5 a minute; 0.26.0 | `.terminal` |
+| `try await Stackbar.terminalSend(session: id, text: "clear\\n")` writes UTF-8 input or control bytes (`"\\u{03}"` for Ctrl+C) to a live embedded `Terminal` session owned by this plugin (at most 60 a minute, 16 KB); `try await Stackbar.terminalClose(session: id)` terminates and removes the session; 0.91.0 | `.terminal` (`terminalSend`) |
 | `for try await event in Stackbar.stream("docker", ["logs", "-f", id]) { switch event { case .stdout(let data), .stderr(let data): …; case .exit(let exit): … } }`; leaving the loop stops it | `.run(commands: ["docker"])` |
 | `invocation.context` in commands, or `try await Stackbar.context()` now: frontmostApp, windowTitle, selectedText (nil when the app doesn't share it); `try await Stackbar.finderSelection()` returns paths | `.context` |
 | `@Stored("key") var x = default` (any Codable, 1 MB per plugin) | nothing; `.storage(megabytes: 16)` for up to 64 MB |

@@ -48,7 +48,9 @@ public enum StackbarProtocolVersion {
     /// 31 added widget sizes: the host names the desktop widget sizes in use
     /// (`hello`, `widgetSizes`) and the plugin draws a tree for each
     /// (`renderWidget`).
-    public static let current = 31
+    /// 32 added the embedded terminal node (`ViewNode.terminal`) and session
+    /// calls (`terminalSend`, `terminalClose`).
+    public static let current = 32
 }
 
 /// Host → plugin.
@@ -371,6 +373,13 @@ public enum HostCall: Codable, Equatable, Sendable {
     /// Shows, hides or toggles the plugin's window. Needs `.window` in the
     /// manifest's surfaces. Protocol 28.
     case pluginWindow(WindowRequest)
+    /// Writes input bytes (UTF-8 text, control sequences like `\u{03}`) to a
+    /// live embedded terminal session owned by this plugin. Needs `.terminal`.
+    /// Protocol 32.
+    case terminalSend(session: String, text: String)
+    /// Terminates and removes an embedded terminal session owned by this
+    /// plugin. Protocol 32.
+    case terminalClose(session: String)
 }
 
 /// What `HostCall.pluginWindow` does with the plugin's window.

@@ -44,6 +44,13 @@ extension EnvironmentValues {
     /// An editor fills the space it is given (a plugin window) instead of
     /// keeping its panel height.
     @Entry public var stackbarEditorFills: Bool = false
+    /// An embedded terminal fills the space it is given (a plugin window)
+    /// instead of keeping its panel height.
+    @Entry public var stackbarTerminalFills: Bool = false
+    /// Renders an embedded `TerminalNode` in the signed macOS app (backed by
+    /// SwiftTerm). Nil in snapshots, widgets and headless builds, which draw
+    /// `SnapshotTerminal` instead.
+    @Entry public var stackbarTerminal: TerminalRenderer? = nil
     /// Draws sections as System Settings–style grouped boxes, with switches
     /// and pickers trailing each row. Set by the Settings window for a
     /// plugin's `settings` surface.
@@ -69,6 +76,16 @@ public struct WidgetActionButton: Sendable {
     }
 }
 
+/// Bridges `StackbarUI` to the host app's live terminal view without linking
+/// SwiftTerm into `StackbarUI`, the widget extension or `Package.swift`.
+public struct TerminalRenderer: Sendable {
+    public let make: @MainActor @Sendable (_ terminal: TerminalNode, _ send: @escaping SendAction) -> AnyView
+
+    public init(make: @escaping @MainActor @Sendable (_ terminal: TerminalNode, _ send: @escaping SendAction) -> AnyView) {
+        self.make = make
+    }
+}
+
 /// Draws one `ViewNode` for the panel and window surfaces. Every case of the
 /// vocabulary is handled here; the switch has no `default`, so a new node type
 /// will not compile until the panel knows how to draw it (and
@@ -84,6 +101,8 @@ public struct NodeView: View {
     @Environment(\.stackbarGroupedSections) private var grouped
     @Environment(\.stackbarWidgetButton) private var widgetButton
     @Environment(\.stackbarEditorFills) private var editorFills
+    @Environment(\.stackbarTerminalFills) private var terminalFills
+    @Environment(\.stackbarTerminal) private var terminalRenderer
     @Environment(\.stackbarNow) private var now
 
     public init(node: ViewNode, send: @escaping SendAction) {
@@ -260,6 +279,16 @@ public struct NodeView: View {
             #else
             SnapshotEditor(editor: editor)
             #endif
+        case .terminal(let terminal) where snapshot || readOnly || terminalRenderer == nil:
+            SnapshotTerminal(terminal: terminal)
+                .frame(maxWidth: .infinity, maxHeight: terminalFills ? .infinity : nil)
+                .frame(height: terminalFills ? nil : max(TerminalNode.minVisibleHeight, terminal.minHeight ?? TerminalNode.defaultHeight))
+        case .terminal(let terminal):
+            if let terminalRenderer {
+                terminalRenderer.make(terminal, send)
+                    .frame(maxWidth: .infinity, maxHeight: terminalFills ? .infinity : nil)
+                    .frame(height: terminalFills ? nil : max(TerminalNode.minVisibleHeight, terminal.minHeight ?? TerminalNode.defaultHeight))
+            }
         case .spacer(let minLength):
             Spacer(minLength: minLength.map { CGFloat($0) })
         case .tappable(let content, let action, _) where readOnly && widgetButton != nil:
@@ -323,6 +352,7 @@ struct IdentifiedNode: Identifiable {
         case .textField(_, _, let action): return "field|\(action.rawValue)"
         case .slider(_, _, _, _, _, let action, _): return "slider|\(action.rawValue)"
         case .editor(let editor): return "editor|\(editor.action.rawValue)"
+        case .terminal(let terminal): return "terminal|\(terminal.session)"
         case .styled(let child, _): return name(of: child).map { "styled|" + $0 }
         default: return nil
         }

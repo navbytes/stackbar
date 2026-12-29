@@ -82,6 +82,104 @@ public indirect enum ViewNode: Codable, Equatable, Sendable {
     /// owns the text while the user types and sends all of it as `.text`
     /// after a pause and when the editor loses focus or closes. Protocol 28.
     case editor(EditorNode)
+    /// An interactive terminal backed by a real pseudo-terminal owned by the
+    /// host. Sessions live by `(plugin, session)` across popover/window close
+    /// and tab switches until closed or the plugin stops. Needs `.terminal`.
+    /// Protocol 32.
+    case terminal(TerminalNode)
+}
+
+/// An embedded interactive terminal (`ViewNode.terminal`).
+public struct TerminalNode: Codable, Equatable, Sendable {
+    /// Stable session key (like `EditorNode.document`). Rendering a different
+    /// session attaches or spawns a separate PTY; switching back re-attaches
+    /// the live session without restarting it.
+    public var session: String
+    /// Program and arguments to run, never passed through `sh -c`. `nil`
+    /// launches the user's login shell (`$SHELL` or `/bin/zsh`).
+    public var command: [String]?
+    /// Starting directory (`~` expanded by the host). `nil` starts in `$HOME`.
+    public var workingDirectory: String?
+    /// Extra environment variables merged onto the terminal's environment.
+    public var environment: [String: String]?
+    /// Monospace font size in points (default 13, clamped to 9...28).
+    public var fontSize: Double?
+    /// Optional color palette and chrome; `nil` follows the system appearance.
+    public var theme: TerminalTheme?
+    /// Height in the panel (clamped to at least `minVisibleHeight`); in a
+    /// window it fills the window.
+    public var minHeight: Double?
+    /// Take keyboard focus when shown or when switching to this session.
+    public var focus: Bool?
+    /// Receives `.text(title)` when the terminal title changes (OSC 0/2).
+    public var onTitle: ActionID?
+    /// Receives `.text(path)` when the working directory changes (OSC 7).
+    public var onDirectory: ActionID?
+    /// Receives `.number(exitCode)` when the process exits (`-1` on signal).
+    public var onExit: ActionID?
+    /// Receives `nil` when the terminal rings the bell (BEL).
+    public var onBell: ActionID?
+
+    public init(
+        session: String,
+        command: [String]? = nil,
+        workingDirectory: String? = nil,
+        environment: [String: String]? = nil,
+        fontSize: Double? = nil,
+        theme: TerminalTheme? = nil,
+        minHeight: Double? = nil,
+        focus: Bool? = nil,
+        onTitle: ActionID? = nil,
+        onDirectory: ActionID? = nil,
+        onExit: ActionID? = nil,
+        onBell: ActionID? = nil
+    ) {
+        self.session = session
+        self.command = command
+        self.workingDirectory = workingDirectory
+        self.environment = environment
+        self.fontSize = fontSize
+        self.theme = theme
+        self.minHeight = minHeight
+        self.focus = focus
+        self.onTitle = onTitle
+        self.onDirectory = onDirectory
+        self.onExit = onExit
+        self.onBell = onBell
+    }
+
+    /// Default panel height when the plugin gives none.
+    public static let defaultHeight: Double = 260
+    /// Minimum visible height enforced by the host so a terminal cannot hide.
+    public static let minVisibleHeight: Double = 120
+    /// Default font size in points.
+    public static let defaultFontSize: Double = 13
+    /// Maximum UTF-8 bytes accepted by `terminalSend`.
+    public static let maxSendBytes = 16_384
+}
+
+/// Color scheme for an embedded terminal (`#RRGGBB` hex colors).
+public struct TerminalTheme: Codable, Equatable, Sendable {
+    public var background: String?
+    public var foreground: String?
+    public var cursor: String?
+    public var selection: String?
+    /// 16 ANSI colors (0–7 normal, 8–15 bright), each `#RRGGBB`.
+    public var palette: [String]?
+
+    public init(
+        background: String? = nil,
+        foreground: String? = nil,
+        cursor: String? = nil,
+        selection: String? = nil,
+        palette: [String]? = nil
+    ) {
+        self.background = background
+        self.foreground = foreground
+        self.cursor = cursor
+        self.selection = selection
+        self.palette = palette
+    }
 }
 
 /// A multiline editor (`ViewNode.editor`).
@@ -373,7 +471,7 @@ extension ViewNode {
             return children
         case .styled(let child, _), .tappable(let child, _, _):
             return [child]
-        case .text, .label, .row, .badge, .button, .toggle, .progress, .divider, .labeled, .chart, .textField, .picker, .slider, .link, .empty, .form, .shape, .image, .timer, .clock, .spacer, .editor:
+        case .text, .label, .row, .badge, .button, .toggle, .progress, .divider, .labeled, .chart, .textField, .picker, .slider, .link, .empty, .form, .shape, .image, .timer, .clock, .spacer, .editor, .terminal:
             return []
         }
     }
