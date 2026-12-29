@@ -8,9 +8,11 @@ a separate app from Vee (navbytes/vee) and shares no code with it yet.
 `openspec/changes/` has its proposal, design and tasks there. Those are the
 authority, so keep `tasks.md` ticked as you go.
 
-**Writing a plugin?** It is one `.swift` file that imports StackbarKit. Use
-`stackbarctl build`, then `render`, then `render --event <id>` to check it
-without the app.
+**Writing a plugin?** Start with one `.swift` file, or use a folder plugin
+(`Plugin.swift` + additional `.swift` files + optional `Resources/`) for
+larger apps. Both import `StackbarKit`. Use `stackbarctl build`, `render`, and
+`render --event <id>` (with either the `.swift` file or plugin folder) to check
+it without the app.
 
 Run this check before you call a change done:
 

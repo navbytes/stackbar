@@ -5,7 +5,9 @@ group: Build plugins
 order: 1
 ---
 
-A plugin is one `.swift` file that imports StackbarKit. You need Xcode 26 or
+A plugin starts as one `.swift` file that imports StackbarKit — or a plugin
+folder (`Plugin.swift` plus additional `.swift` files and an optional
+`Resources/` directory) when it grows into a larger app. You need Xcode 26 or
 the Command Line Tools (`xcode-select --install`).
 
 ## Scaffold it
@@ -76,6 +78,31 @@ var commands: [Command] {
     }
 }
 ```
+
+## Grow into a folder plugin
+
+When a plugin outgrows one file (or needs bundled JSON, templates or icons),
+create a folder with a `Plugin.swift` entry file instead:
+
+```sh
+stackbarctl new MyApp --folder --name "My App"
+```
+
+```text
+MyApp/
+  Plugin.swift          # @main class and static let manifest
+  API.swift             # any additional .swift files (subfolders allowed)
+  Views/BoardView.swift
+  Resources/            # optional read-only assets (1 MiB/file, 4 MiB total)
+    presets.json
+```
+
+Read files from `Resources/` with `Stackbar.resource("presets.json")`,
+`Stackbar.resourceText("prompt.txt")` or
+`try Stackbar.resourceJSON(MyType.self, from: "presets.json")` — they are
+embedded into the compiled helper, so no filesystem permissions are needed.
+All `stackbarctl` commands (`build`, `render`, `manifest`, `sign`) and MCP
+authoring tools accept either `Hello.swift` or `MyApp/`.
 
 ## Next
 
