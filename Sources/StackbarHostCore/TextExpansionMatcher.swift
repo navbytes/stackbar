@@ -1,5 +1,6 @@
 import Foundation
 import StackbarProtocol
+import Synchronization
 
 /// Watches typed text for registered keywords. The Mac monitor feeds it
 /// each typed character and tells it when typing was interrupted (a click,
@@ -76,7 +77,7 @@ public struct TextExpansionMatcher: Sendable {
 /// The keywords plugins have registered. A keyword two plugins register
 /// belongs to the one that registered it first; the other reports it as
 /// taken until the first lets go.
-public final class TextExpansionRegistry: @unchecked Sendable {
+public final class TextExpansionRegistry: Sendable {
     public struct Entry: Equatable, Sendable {
         public var keyword: String
         public var pluginID: String
@@ -84,11 +85,19 @@ public final class TextExpansionRegistry: @unchecked Sendable {
         public var command: String
     }
 
-    private let lock = NSLock()
-    /// Plugins in the order they first registered, with their keywords.
-    private var plugins: [(pluginID: String, pluginName: String, expansions: [TextExpansion])] = []
+    private struct State: Sendable {
+        /// Plugins in the order they first registered, with their keywords.
+        var plugins: [(pluginID: String, pluginName: String, expansions: [TextExpansion])] = []
+        var onChange: (@Sendable ([Entry]) -> Void)?
+    }
+
+    private let state = Mutex(State())
+
     /// Called after every change, with the keywords now live.
-    public var onChange: (@Sendable ([Entry]) -> Void)?
+    public var onChange: (@Sendable ([Entry]) -> Void)? {
+        get { state.withLock { $0.onChange } }
+        set { state.withLock { $0.onChange = newValue } }
+    }
 
     public init() {}
 
@@ -96,40 +105,40 @@ public final class TextExpansionRegistry: @unchecked Sendable {
     /// line); an empty list removes them. Throws their problems.
     public func set(_ expansions: [TextExpansion], pluginID: String, pluginName: String) throws {
         if let problem = TextExpansion.problems(expansions).first { throw SystemServiceError(problem) }
-        let live: [Entry] = lock.withLock {
+        let (live, callback): ([Entry], (@Sendable ([Entry]) -> Void)?) = state.withLock { state in
             if expansions.isEmpty {
-                plugins.removeAll { $0.pluginID == pluginID }
-            } else if let index = plugins.firstIndex(where: { $0.pluginID == pluginID }) {
-                plugins[index].expansions = expansions
-                plugins[index].pluginName = pluginName
+                state.plugins.removeAll { $0.pluginID == pluginID }
+            } else if let index = state.plugins.firstIndex(where: { $0.pluginID == pluginID }) {
+                state.plugins[index].expansions = expansions
+                state.plugins[index].pluginName = pluginName
             } else {
-                plugins.append((pluginID, pluginName, expansions))
+                state.plugins.append((pluginID, pluginName, expansions))
             }
-            return liveLocked()
+            return (Self.liveEntries(in: state.plugins), state.onChange)
         }
-        onChange?(live)
+        callback?(live)
     }
 
     /// Every keyword that expands, each to its first plugin.
-    public var live: [Entry] { lock.withLock { liveLocked() } }
+    public var live: [Entry] { state.withLock { Self.liveEntries(in: $0.plugins) } }
 
-    public var isEmpty: Bool { lock.withLock { plugins.isEmpty } }
+    public var isEmpty: Bool { state.withLock { $0.plugins.isEmpty } }
 
     /// How many keywords the plugin registered.
     public func count(for pluginID: String) -> Int {
-        lock.withLock { plugins.first { $0.pluginID == pluginID }?.expansions.count ?? 0 }
+        state.withLock { $0.plugins.first { $0.pluginID == pluginID }?.expansions.count ?? 0 }
     }
 
     /// The plugin's keywords that another plugin registered first.
     public func taken(for pluginID: String) -> [String] {
-        lock.withLock {
-            guard let index = plugins.firstIndex(where: { $0.pluginID == pluginID }) else { return [] }
-            let earlier = Set(plugins[..<index].flatMap { $0.expansions.map(\.keyword) })
-            return plugins[index].expansions.map(\.keyword).filter(earlier.contains)
+        state.withLock { state in
+            guard let index = state.plugins.firstIndex(where: { $0.pluginID == pluginID }) else { return [] }
+            let earlier = Set(state.plugins[..<index].flatMap { $0.expansions.map(\.keyword) })
+            return state.plugins[index].expansions.map(\.keyword).filter(earlier.contains)
         }
     }
 
-    private func liveLocked() -> [Entry] {
+    private static func liveEntries(in plugins: [(pluginID: String, pluginName: String, expansions: [TextExpansion])]) -> [Entry] {
         var seen: Set<String> = []
         var result: [Entry] = []
         for plugin in plugins {

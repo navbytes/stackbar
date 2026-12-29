@@ -14,6 +14,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     let model = AppModel()
     let windows = PluginWindows()
+    let hud = HUD()
+    let alerts = AlertPresenter()
+    let notifications = NotificationRouter()
+    let hyperKey = MacHyperKey()
     private(set) lazy var palette = PaletteController(model: model)
     private var items: [String: StatusItemController] = [:]
     private var headless: [String: HeadlessPanelController] = [:]
@@ -29,8 +33,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // A scripted run (Benchmark, AppCheck) answers no prompts.
         let scripted = Benchmark.output != nil || AppCheck.folder != nil
         if !scripted { AppHousekeeping.offerMoveIfNeeded() }
+        alerts.onRouteURL = { [weak self] url in
+            if let self { self.route(url) } else { NSWorkspace.shared.open(url) }
+        }
+        notifications.onCommand = { [weak self] pluginID, command, arguments in
+            self?.runNotificationCommand(pluginID: pluginID, command: command, arguments: arguments)
+        }
+        notifications.onURL = { [weak self] url in
+            if let self { self.route(url) } else { NSWorkspace.shared.open(url) }
+        }
+        notifications.onShowPanel = { [weak self] pluginID in
+            self?.showPanel(pluginID: pluginID)
+        }
         if Bundle.main.bundleIdentifier != nil, Bundle.main.bundleURL.pathExtension == "app" {
-            UNUserNotificationCenter.current().delegate = NotificationRouter.shared
+            UNUserNotificationCenter.current().delegate = notifications
         }
         model.onPluginsChanged = { [weak self] in self?.syncItems() }
         model.router = AppRouter(
@@ -38,7 +54,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if let self { self.route(url) } else { NSWorkspace.shared.open(url) }
             },
             showPanel: { [weak self] pluginID in self?.showPanel(pluginID: pluginID) },
+            showSettings: { [weak self] tab in
+                if let tab { self?.showSettings(tab: tab) } else { self?.showSettings() }
+            },
             showSettingsForPlugin: { [weak self] controller in self?.showSettings(plugin: controller) },
+            showCommandSettings: { [weak self] key in self?.showCommandSettings(key) },
+            showStore: { [weak self] in self?.showStore() },
+            togglePalette: { [weak self] in self?.palette.toggle() },
+            applyPaletteHotKey: { [weak self] in self?.palette.applyHotKey() },
+            updateWindowPresence: { [weak self] in self?.windows.updatePresence() },
+            syncHyperKey: { [weak self] in self?.hyperKey.sync() },
+            showHUD: { [weak self] message, isError in self?.hud.show(message, isError: isError) },
+            showAlert: { [weak self] note in self?.alerts.show(note) },
+            notify: { [weak self] note in
+                guard let self else { return }
+                Platform.notify(note, router: self.notifications)
+            },
             handleWindow: { [weak self] controller, request in self?.windows.handle(request, for: controller) },
             isPaletteShowing: { [weak self] key in self?.palette.isShowing(key) ?? false },
             hidePalette: { [weak self] in self?.palette.hide() },
@@ -85,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         systemEvents.start()
         startCommandServer()
         // Caps Lock as Hyper, when it's on; clears a remap a crash left.
-        MacHyperKey.shared.sync()
+        hyperKey.sync()
         // Apps opening and quitting come in bursts at login; plugins hear
         // once, half a second after the last.
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
@@ -146,7 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Helpers exit on their own when their stdin closes with the app.
         model.prepareForTermination()
         // Caps Lock goes back to being Caps Lock.
-        MacHyperKey.shared.stop()
+        hyperKey.stop()
         // Usage and picks are saved off the main thread: let the last land.
         model.commands.memory.flush()
     }
@@ -338,7 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func runNotificationCommand(pluginID: String, command: String, arguments: [String: String]) {
         let key = CommandKey(pluginID: pluginID, commandID: command)
         guard let entry = model.commands.registry.entry(key) else {
-            HUD.shared.show("That button's command is no longer installed", isError: true)
+            hud.show("That button's command is no longer installed", isError: true)
             return
         }
         model.commands.start(entry, arguments: arguments, source: .panel)
@@ -373,7 +404,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .command(let link):
             run(link)
         case .unknown:
-            HUD.shared.show("Stackbar doesn't know the link \(url.absoluteString)", isError: true)
+            hud.show("Stackbar doesn't know the link \(url.absoluteString)", isError: true)
         case .external:
             NSWorkspace.shared.open(url)
         }
@@ -384,7 +415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// command runs only once the user allowed links to run it.
     private func run(_ link: CommandLink) {
         guard let entry = model.commands.registry.entry(link.key) else {
-            HUD.shared.show("\(link.key) is not an installed command", isError: true)
+            hud.show("\(link.key) is not an installed command", isError: true)
             return
         }
         // Read before the palette or the alert below takes focus.

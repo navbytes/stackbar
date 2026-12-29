@@ -1,11 +1,12 @@
 import Foundation
 import StackbarProtocol
+import Synchronization
 
 /// Which result people picked for what they typed, as Raycast, Alfred and
 /// LaunchBar remember it: pick Slack twice after typing "s", and Slack leads
 /// for "s". Picks decay with the same 14-day half-life as `PaletteUsage`.
-public final class PalettePicks: @unchecked Sendable {
-    private struct Pick: Codable {
+public final class PalettePicks: Sendable {
+    private struct Pick: Codable, Sendable {
         var score: Double
         var last: Date
     }
@@ -13,15 +14,14 @@ public final class PalettePicks: @unchecked Sendable {
     /// (query, item) pairs kept, at most; the oldest go first.
     public static let limit = 2000
     private let writer: DeferredFileWriter?
-    private let lock = NSLock()
     /// Typed text (collapsed, lowercased) → item id → its picks.
-    private var picks: [String: [String: Pick]] = [:]
+    private let picks: Mutex<[String: [String: Pick]]>
     private let now: @Sendable () -> Date
 
     public init(file: URL?, now: @escaping @Sendable () -> Date = Date.init) {
         writer = file.map(DeferredFileWriter.init)
         self.now = now
-        picks = JSONFile.read(from: file) ?? [:]
+        self.picks = Mutex(JSONFile.read(from: file) ?? [:])
     }
 
     static func normalize(_ query: String) -> String {
@@ -33,10 +33,10 @@ public final class PalettePicks: @unchecked Sendable {
         let key = Self.normalize(query)
         guard !key.isEmpty else { return }
         let time = now()
-        lock.withLock {
+        picks.withLock { picks in
             let current = picks[key]?[id].map { $0.score * PaletteUsage.decay(from: $0.last, to: time) } ?? 0
             picks[key, default: [:]][id] = Pick(score: current + 1, last: time)
-            trim()
+            Self.trim(&picks)
         }
         save(wait: false)
     }
@@ -51,7 +51,7 @@ public final class PalettePicks: @unchecked Sendable {
         let key = Self.normalize(query)
         guard !key.isEmpty else { return [:] }
         let time = now()
-        return lock.withLock {
+        return picks.withLock { picks in
             var weights: [String: Double] = [:]
             for (typed, items) in picks where typed.hasPrefix(key) {
                 let share = typed == key ? 1 : 0.5
@@ -65,7 +65,7 @@ public final class PalettePicks: @unchecked Sendable {
 
     /// Forgets every pick of one item (⌘K's Reset Ranking).
     public func forget(_ id: String) {
-        lock.withLock {
+        picks.withLock { picks in
             for key in picks.keys {
                 picks[key]?[id] = nil
                 if picks[key]?.isEmpty == true { picks[key] = nil }
@@ -76,14 +76,14 @@ public final class PalettePicks: @unchecked Sendable {
 
     /// Forgets everything (Settings' Clear Search History).
     public func clear() {
-        lock.withLock { picks = [:] }
+        picks.withLock { $0 = [:] }
         save()
     }
 
     /// Carries the picks of plugin `from`'s commands and root rows over to
     /// plugin `to` (see `PaletteMemory.carried`), adding to what is there.
     public func move(pluginID from: String, to: String, carries: (String) -> Bool = { _ in true }) {
-        lock.withLock {
+        picks.withLock { picks in
             for (typed, items) in picks {
                 for (id, pick) in items {
                     guard let target = PaletteMemory.carried(id, from: from, to: to, carries: carries) else { continue }
@@ -99,8 +99,8 @@ public final class PalettePicks: @unchecked Sendable {
         save()
     }
 
-    /// Drops the oldest pairs past `limit`. Called with the lock held.
-    private func trim() {
+    /// Drops the oldest pairs past `limit`.
+    private static func trim(_ picks: inout [String: [String: Pick]]) {
         let count = picks.values.reduce(0) { $0 + $1.count }
         guard count > Self.limit else { return }
         let all = picks.flatMap { key, items in items.map { (key: key, id: $0.key, last: $0.value.last) } }
@@ -114,7 +114,7 @@ public final class PalettePicks: @unchecked Sendable {
     /// written. A use or a pick on Return doesn't wait.
     private func save(wait: Bool = true) {
         guard let writer else { return }
-        let snapshot = lock.withLock { picks }
+        let snapshot = picks.withLock { $0 }
         writer.write { try? JSONEncoder().encode(snapshot) }
         if wait { writer.flush() }
     }

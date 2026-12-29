@@ -44,6 +44,30 @@ public struct StoreSite: Codable, Equatable, Sendable {
         }
     }
 
+    /// A README's `## Highlights` item, optionally paired with a preview scene.
+    public struct Highlight: Codable, Equatable, Sendable {
+        public var title: String
+        public var text: String
+        public var preview: String?
+
+        public init(title: String, text: String, preview: String? = nil) {
+            self.title = title
+            self.text = text
+            self.preview = preview
+        }
+    }
+
+    /// A README's `## FAQ` question and answer.
+    public struct FAQ: Codable, Equatable, Sendable {
+        public var question: String
+        public var answer: String
+
+        public init(question: String, answer: String) {
+            self.question = question
+            self.answer = answer
+        }
+    }
+
     public struct About: Codable, Equatable, Sendable {
         /// The version the README was published with.
         public var version: String?
@@ -52,12 +76,19 @@ public struct StoreSite: Codable, Equatable, Sendable {
         public var facts: [Fact]
         /// Release notes, newest first. Absent before READMEs carried them.
         public var changes: [Change]?
+        /// Feature stories from `## Highlights`, for the website.
+        public var highlights: [Highlight]?
+        /// Questions and answers from `## FAQ`, for the website.
+        public var faq: [FAQ]?
 
-        public init(version: String? = nil, description: String, facts: [Fact] = [], changes: [Change]? = nil) {
+        public init(version: String? = nil, description: String, facts: [Fact] = [], changes: [Change]? = nil,
+                    highlights: [Highlight]? = nil, faq: [FAQ]? = nil) {
             self.version = version
             self.description = description
             self.facts = facts
             self.changes = changes
+            self.highlights = highlights
+            self.faq = faq
         }
 
         /// The notes for `version`, or nil when the README has none for it.
@@ -125,8 +156,8 @@ public struct StoreSite: Codable, Equatable, Sendable {
     }
 
     /// The store's `site.json`, or nil when it has none or it can't be read.
-    public static func fetch(beside indexURL: URL, auth: StoreAuth? = nil) async -> StoreSite? {
-        guard let data = try? await PluginIndex.download(url(beside: indexURL), auth: auth) else { return nil }
+    public static func fetch(beside indexURL: URL, auth: StoreAuth? = nil, fetch: PluginIndex.HTTPFetch? = nil) async -> StoreSite? {
+        guard let data = try? await PluginIndex.download(url(beside: indexURL), auth: auth, fetch: fetch) else { return nil }
         return (try? decode(data)) ?? nil
     }
 }

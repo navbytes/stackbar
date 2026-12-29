@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The host messages waiting for the runtime, which handles them one at a
 /// time.
@@ -14,73 +15,86 @@ import Foundation
 ///
 /// The host counts one `settled` per message it sent, so each entry carries
 /// how many messages it absorbed and the runtime settles for those too.
-final class Mailbox: @unchecked Sendable {
-    struct Entry {
+final class Mailbox: Sendable {
+    struct Entry: Sendable {
         var message: HostMessage
         /// Messages folded into this one, each still owed a `settled`.
         var absorbed = 0
     }
 
-    private let lock = NSLock()
-    private var entries: [Entry] = []
-    private var waiter: CheckedContinuation<Entry?, Never>?
-    private var finished = false
+    private struct State: Sendable {
+        var entries: [Entry] = []
+        var waiter: CheckedContinuation<Entry?, Never>?
+        var finished = false
+    }
+
+    private let state = Mutex(State())
 
     /// Queues `message`, or folds it into a waiting one that covers it.
     func push(_ message: HostMessage) {
-        lock.lock()
-        guard !finished else { lock.unlock(); return }
-        if let waiter {
-            self.waiter = nil
-            lock.unlock()
-            waiter.resume(returning: Entry(message: message))
-            return
+        let waiter: CheckedContinuation<Entry?, Never>? = state.withLock { state in
+            guard !state.finished else { return nil }
+            if let waiter = state.waiter {
+                state.waiter = nil
+                return waiter
+            }
+            if let index = state.entries.firstIndex(where: { Self.covers($0.message, message) }) {
+                // The folded entry takes the newer one's place in line, so it
+                // still runs after the clicks queued since the older one.
+                var entry = state.entries.remove(at: index)
+                entry.message = message
+                entry.absorbed += 1
+                state.entries.append(entry)
+            } else {
+                state.entries.append(Entry(message: message))
+            }
+            return nil
         }
-        if let index = entries.firstIndex(where: { Self.covers($0.message, message) }) {
-            // The folded entry takes the newer one's place in line, so it
-            // still runs after the clicks queued since the older one.
-            var entry = entries.remove(at: index)
-            entry.message = message
-            entry.absorbed += 1
-            entries.append(entry)
-        } else {
-            entries.append(Entry(message: message))
-        }
-        lock.unlock()
+        waiter?.resume(returning: Entry(message: message))
     }
 
     /// No more messages: the runtime finishes what is queued, then `next`
     /// answers `nil`.
     func finish() {
-        lock.lock()
-        finished = true
-        let waiter = self.waiter
-        self.waiter = nil
-        lock.unlock()
+        let waiter: CheckedContinuation<Entry?, Never>? = state.withLock { state in
+            state.finished = true
+            let waiter = state.waiter
+            state.waiter = nil
+            return waiter
+        }
         waiter?.resume(returning: nil)
     }
 
     /// The next message, waiting for one if none is queued. One consumer.
     func next() async -> Entry? {
         await withCheckedContinuation { continuation in
-            lock.lock()
-            if !entries.isEmpty {
-                let entry = entries.removeFirst()
-                if entries.isEmpty { entries = [] }
-                lock.unlock()
-                continuation.resume(returning: entry)
-            } else if finished {
-                lock.unlock()
-                continuation.resume(returning: nil)
-            } else {
-                waiter = continuation
-                lock.unlock()
+            enum Action {
+                case deliver(Entry)
+                case finish
+                case wait
+            }
+            let action: Action = state.withLock { state in
+                if !state.entries.isEmpty {
+                    let entry = state.entries.removeFirst()
+                    if state.entries.isEmpty { state.entries = [] }
+                    return .deliver(entry)
+                } else if state.finished {
+                    return .finish
+                } else {
+                    state.waiter = continuation
+                    return .wait
+                }
+            }
+            switch action {
+            case .deliver(let entry): continuation.resume(returning: entry)
+            case .finish: continuation.resume(returning: nil)
+            case .wait: break
             }
         }
     }
 
     /// Messages waiting, for tests.
-    var count: Int { lock.withLock { entries.count } }
+    var count: Int { state.withLock { $0.entries.count } }
 
     /// Whether `queued`, still waiting, makes `new` redundant once it takes
     /// `new`'s values.

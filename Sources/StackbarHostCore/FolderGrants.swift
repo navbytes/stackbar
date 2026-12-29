@@ -1,5 +1,6 @@
 import Foundation
 import StackbarProtocol
+import Synchronization
 
 /// Folders the user picked for a plugin with `Stackbar.chooseFolder`.
 ///
@@ -7,26 +8,29 @@ import StackbarProtocol
 /// plugin's commands may then run in that folder (and inside it) until the
 /// user removes it on the plugin's Settings page. The plugin's own sandbox
 /// doesn't change; only `Stackbar.run(workingDirectory:)` looks here.
-public final class FolderGrants: @unchecked Sendable {
+public final class FolderGrants: Sendable {
+    private struct State: Sendable {
+        var grants: [String: [String]]
+        var observers: [@Sendable (String) -> Void] = []
+    }
+
     /// Where the grants are saved; `nil` keeps them in memory only.
     public let file: URL?
-    private let lock = NSLock()
-    private var grants: [String: [String]]
-    private var observers: [@Sendable (String) -> Void] = []
+    private let state: Mutex<State>
 
     public init(file: URL?) {
         self.file = file
-        self.grants = JSONFile.read(from: file) ?? [:]
+        self.state = Mutex(State(grants: JSONFile.read(from: file) ?? [:]))
     }
 
     /// Calls `body` with the plugin's id after its folders change.
     public func observe(_ body: @escaping @Sendable (String) -> Void) {
-        lock.withLock { observers.append(body) }
+        state.withLock { $0.observers.append(body) }
     }
 
     /// The plugin's folders, full paths, in the order they were picked.
     public func folders(for pluginID: String) -> [String] {
-        lock.withLock { grants[pluginID] ?? [] }
+        state.withLock { $0.grants[pluginID] ?? [] }
     }
 
     /// Why a folder can't be granted, or nil when it can. A folder this broad
@@ -50,11 +54,11 @@ public final class FolderGrants: @unchecked Sendable {
     public func add(_ path: String, for pluginID: String) throws -> String {
         if let refusal = Self.refusal(path) { throw SystemServiceError(refusal) }
         let canonical = CommandRunGate.canonical(NSString(string: path).expandingTildeInPath)
-        let changed = try lock.withLock { () -> Bool in
-            var list = grants[pluginID] ?? []
+        let changed = try state.withLock { state -> Bool in
+            var list = state.grants[pluginID] ?? []
             guard !list.contains(canonical) else { return false }
             list.append(canonical)
-            try change(pluginID, to: list)
+            try change(&state.grants, pluginID, to: list)
             return true
         }
         if changed { notify(pluginID) }
@@ -64,10 +68,10 @@ public final class FolderGrants: @unchecked Sendable {
     /// Removes one folder; commands stop running there at once.
     public func remove(_ path: String, for pluginID: String) throws {
         let canonical = CommandRunGate.canonical(NSString(string: path).expandingTildeInPath)
-        let changed = try lock.withLock { () -> Bool in
-            guard var list = grants[pluginID], list.contains(canonical) else { return false }
+        let changed = try state.withLock { state -> Bool in
+            guard var list = state.grants[pluginID], list.contains(canonical) else { return false }
             list.removeAll { $0 == canonical }
-            try change(pluginID, to: list.isEmpty ? nil : list)
+            try change(&state.grants, pluginID, to: list.isEmpty ? nil : list)
             return true
         }
         if changed { notify(pluginID) }
@@ -75,20 +79,20 @@ public final class FolderGrants: @unchecked Sendable {
 
     /// Forgets every folder of a plugin (when it is uninstalled).
     public func removeAll(for pluginID: String) throws {
-        let changed = try lock.withLock { () -> Bool in
-            guard grants[pluginID] != nil else { return false }
-            try change(pluginID, to: nil)
+        let changed = try state.withLock { state -> Bool in
+            guard state.grants[pluginID] != nil else { return false }
+            try change(&state.grants, pluginID, to: nil)
             return true
         }
         if changed { notify(pluginID) }
     }
 
     private func notify(_ pluginID: String) {
-        for observer in lock.withLock({ observers }) { observer(pluginID) }
+        for observer in state.withLock({ $0.observers }) { observer(pluginID) }
     }
 
     /// Call with the lock held; puts the old list back if saving fails.
-    private func change(_ pluginID: String, to list: [String]?) throws {
+    private func change(_ grants: inout [String: [String]], _ pluginID: String, to list: [String]?) throws {
         let previous = grants[pluginID]
         grants[pluginID] = list
         guard let file else { return }

@@ -362,23 +362,30 @@ public struct PluginIndex: Codable, Equatable, Sendable {
         limit > defaultDownloadLimit ? 1800 : 300
     }
 
-    public static func download(_ url: URL, limit: Int = PluginIndex.defaultDownloadLimit, auth: StoreAuth? = nil) async throws -> Data {
+    /// Injectable bounded HTTP transport for store fetches (`request`, `limit` bytes).
+    public typealias HTTPFetch = @Sendable (URLRequest, Int) async throws -> (Data, URLResponse)
+
+    public static func download(_ url: URL, limit: Int = PluginIndex.defaultDownloadLimit, auth: StoreAuth? = nil, fetch: HTTPFetch? = nil) async throws -> Data {
         if url.isFileURL { return try Data(contentsOf: url) }
         guard url.scheme == "https" || (url.scheme == "http" && url.host == "127.0.0.1") else { throw IndexError.insecure(url.absoluteString) }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForResource = downloadResourceSeconds(limit: limit)
-        let delegate = BoundedBodyDelegate()
-        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-        // The session holds its delegate until invalidated.
-        defer { session.finishTasksAndInvalidate() }
+        var request = URLRequest(url: url, timeoutInterval: downloadIdleSeconds)
+        if let authorization = auth?.authorization(for: url) {
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        }
         let data: Data
         let response: URLResponse
         do {
-            var request = URLRequest(url: url, timeoutInterval: downloadIdleSeconds)
-            if let authorization = auth?.authorization(for: url) {
-                request.setValue(authorization, forHTTPHeaderField: "Authorization")
+            if let fetch {
+                (data, response) = try await fetch(request, limit)
+            } else {
+                let configuration = URLSessionConfiguration.ephemeral
+                configuration.timeoutIntervalForResource = downloadResourceSeconds(limit: limit)
+                let delegate = BoundedBodyDelegate()
+                let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+                // The session holds its delegate until invalidated.
+                defer { session.finishTasksAndInvalidate() }
+                (data, response) = try await delegate.fetch(request, on: session, limit: limit)
             }
-            (data, response) = try await delegate.fetch(request, on: session, limit: limit)
         } catch is BodyTooLarge {
             throw IndexError.tooLarge(url.absoluteString)
         }

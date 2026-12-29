@@ -135,3 +135,41 @@ test('a demo keeps the renders that answer and how long it lasts', async () => {
   assert.equal(await demoOf(fake, undefined, base), undefined);
   assert.equal(await demoOf(async () => ({ ok: false, status: 404 }), demo, base, () => {}), undefined);
 });
+
+test('fetchStore uses canonical about from site.json when highlights and faq are present', async () => {
+  const firstEntry = listed(index)[0];
+  let fetchedRawReadme = false;
+  const fake = async (url) => {
+    if (url.endsWith('index.json')) return { ok: true, json: async () => index };
+    if (url.endsWith('site.json')) {
+      return {
+        ok: true,
+        json: async () => ({
+          format: 1,
+          plugins: {},
+          previews: {},
+          demos: {},
+          about: {
+            [firstEntry.id]: {
+              version: firstEntry.version,
+              description: 'From site.json.',
+              facts: [{ label: 'Needs', text: 'nothing.' }],
+              changes: [{ version: firstEntry.version, notes: ['Shipped.'] }],
+              highlights: [{ title: 'Fast', text: 'Instant.', preview: 'hero' }],
+              faq: [{ question: 'Offline?', answer: 'Yes.' }],
+            },
+          },
+        }),
+      };
+    }
+    if (url.endsWith('.png')) return { ok: true, status: 200 };
+    if (url.includes(firstEntry.homepage.split('/').at(-1))) fetchedRawReadme = true;
+    return { ok: true, text: async () => '# Fallback\n\nFallback.' };
+  };
+  const store = await fetchStore({ indexURL: 'https://navbytes.github.io/stackbar-plugins/index.json', publicKey, fetch: fake, log: () => {} });
+  const found = store.plugins.find((p) => p.id === firstEntry.id);
+  assert.equal(fetchedRawReadme, false);
+  assert.equal(found.readme.description, 'From site.json.');
+  assert.deepEqual(found.readme.highlights, [{ title: 'Fast', text: 'Instant.', preview: 'hero' }]);
+  assert.deepEqual(found.readme.faq, [{ question: 'Offline?', answer: 'Yes.' }]);
+});

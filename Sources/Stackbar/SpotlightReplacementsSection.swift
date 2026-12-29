@@ -16,7 +16,7 @@ struct SpotlightReplacementsSection: View {
                     if !model.controllers.contains(where: { $0.pluginID == item.pluginID }) {
                         Button("Install…") {
                             model.storeFocus = item.pluginID
-                            AppDelegate.shared?.showStore()
+                            model.router.showStore()
                         }
                         .controlSize(.small)
                     }

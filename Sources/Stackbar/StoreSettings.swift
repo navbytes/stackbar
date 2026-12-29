@@ -17,7 +17,7 @@ struct StoreSettings: View {
             SettingsPageHeader(title: "Store & Updates", subtitle: "Find plugins in the Store. Updates are checked once a day.") {
                 SettingsIconTile(symbol: SettingsTab.store.symbol, color: SettingsTab.store.color, size: 52)
             } trailing: {
-                Button("Open Store") { AppDelegate.shared?.showStore() }
+                Button("Open Store") { model.router.showStore() }
                     .buttonStyle(.borderedProminent)
             }
             AppUpdatesGroup(updater: model.updater)

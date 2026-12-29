@@ -1,5 +1,6 @@
 import Foundation
 import StackbarProtocol
+import Synchronization
 
 /// A plugin ready to start: the helper to launch and the manifest it declared.
 public struct LoadedPlugin: Sendable {
@@ -81,13 +82,12 @@ public struct PluginLoader: Sendable {
 }
 
 /// Lets a newer load call off an older build that is still waiting its turn.
-public final class BuildTicket: @unchecked Sendable {
-    private let lock = NSLock()
-    private var cancelled = false
+public final class BuildTicket: Sendable {
+    private let cancelled = Mutex(false)
 
     public init() {}
 
-    public func cancel() { lock.withLock { cancelled = true } }
+    public func cancel() { cancelled.withLock { $0 = true } }
 
-    public var isCancelled: Bool { lock.withLock { cancelled } }
+    public var isCancelled: Bool { cancelled.withLock { $0 } }
 }

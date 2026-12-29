@@ -13,8 +13,6 @@ private let hyperEventMarker: Int64 = 0x5374_6B48 // "StkH"
 /// left alone rather than turned into a key that does nothing.
 @MainActor
 final class MacHyperKey {
-    static let shared = MacHyperKey()
-
     private lazy var eventTap = MacEventTap(
         name: "hyper key",
         place: .headInsertEventTap,
@@ -120,6 +118,7 @@ final class MacHyperKey {
 
 /// Settings › General › Keyboard.
 struct HyperKeySettings: View {
+    var onSync: () -> Void = {}
     @AppStorage(HyperKey.defaultsKey) private var on = false
     @AppStorage(HyperKey.escapeDefaultsKey) private var escape = true
     @State private var trusted = AXIsProcessTrusted()
@@ -132,13 +131,13 @@ struct HyperKeySettings: View {
                     if on, !AXIsProcessTrusted() {
                         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
                     }
-                    MacHyperKey.shared.sync()
+                    onSync()
                     trusted = AXIsProcessTrusted()
                 }
             Toggle("Tap Caps Lock alone for Escape", isOn: $escape)
                 .toggleStyle(TrailingSwitchStyle())
                 .disabled(!on)
-                .onChange(of: escape) { MacHyperKey.shared.sync() }
+                .onChange(of: escape) { onSync() }
             if on, !trusted {
                 Text("Waiting for Accessibility access in System Settings › Privacy & Security › Accessibility.")
                     .font(.caption)

@@ -1,5 +1,6 @@
 import Foundation
 import StackbarProtocol
+import Synchronization
 
 /// What each plugin actually reached through the host, compared with what it
 /// declared: the "observed network use" half of enforced trust.
@@ -7,7 +8,7 @@ import StackbarProtocol
 /// Every host-mediated request is recorded, allowed or refused. A refused
 /// host is one the plugin tried to reach without declaring it, which is worth
 /// showing the user even though the request never left the Mac.
-public final class NetworkAudit: @unchecked Sendable {
+public final class NetworkAudit: Sendable {
     public struct Entry: Codable, Equatable, Sendable {
         public var host: String
         public var allowed: Int
@@ -19,28 +20,25 @@ public final class NetworkAudit: @unchecked Sendable {
     /// this the entry that was refused and least recently used makes room.
     static let maxHostsPerPlugin = 100
 
-    private let lock = NSLock()
-    private var entries: [String: [String: Entry]] = [:]
+    private let entries = Mutex<[String: [String: Entry]]>([:])
 
     public init() {}
 
     public func record(pluginID: String, host: String, allowed: Bool, at date: Date = Date()) {
-        lock.lock()
-        defer { lock.unlock() }
-        var entry = entries[pluginID]?[host] ?? Entry(host: host, allowed: 0, refused: 0, lastUsed: date)
-        if allowed { entry.allowed += 1 } else { entry.refused += 1 }
-        entry.lastUsed = date
-        if entries[pluginID]?[host] == nil, (entries[pluginID]?.count ?? 0) >= Self.maxHostsPerPlugin,
-           let victim = entries[pluginID]?.values.min(by: { ($0.allowed > 0 ? 1 : 0, $0.lastUsed) < ($1.allowed > 0 ? 1 : 0, $1.lastUsed) }) {
-            entries[pluginID]?[victim.host] = nil
+        entries.withLock { entries in
+            var entry = entries[pluginID]?[host] ?? Entry(host: host, allowed: 0, refused: 0, lastUsed: date)
+            if allowed { entry.allowed += 1 } else { entry.refused += 1 }
+            entry.lastUsed = date
+            if entries[pluginID]?[host] == nil, (entries[pluginID]?.count ?? 0) >= Self.maxHostsPerPlugin,
+               let victim = entries[pluginID]?.values.min(by: { ($0.allowed > 0 ? 1 : 0, $0.lastUsed) < ($1.allowed > 0 ? 1 : 0, $1.lastUsed) }) {
+                entries[pluginID]?[victim.host] = nil
+            }
+            entries[pluginID, default: [:]][host] = entry
         }
-        entries[pluginID, default: [:]][host] = entry
     }
 
     public func entries(for pluginID: String) -> [Entry] {
-        lock.lock()
-        defer { lock.unlock() }
-        return (entries[pluginID] ?? [:]).values.sorted { $0.host < $1.host }
+        entries.withLock { ($0[pluginID] ?? [:]).values.sorted { $0.host < $1.host } }
     }
 
     /// Declared hosts the plugin never used (candidates to drop), and hosts it

@@ -151,11 +151,23 @@ export async function fetchStore({ indexURL, publicKey, fetch = globalThis.fetch
     const slug = slugOf(entry.id);
     if (seen.has(slug) && seen.get(slug) !== entry.id) throw new Error(`store: ${entry.id} and ${seen.get(slug)} share the page /plugins/${slug}`);
     seen.set(slug, entry.id);
-    const url = readmeURL(entry.homepage);
-    let readme = { description: entry.summary ?? '', facts: [], changes: [], highlights: [], faq: [] };
-    if (url) {
-      const page = await fetchWithRetry(fetch, url);
-      if (page.ok) readme = parseReadme(await page.text());
+    const published = renders.about[entry.id];
+    let readme;
+    if (published && Array.isArray(published.highlights) && Array.isArray(published.faq)) {
+      readme = {
+        description: published.description ?? '',
+        facts: published.facts ?? [],
+        changes: published.changes ?? [],
+        highlights: published.highlights,
+        faq: published.faq,
+      };
+    } else {
+      const url = readmeURL(entry.homepage);
+      readme = { description: entry.summary ?? '', facts: [], changes: [], highlights: [], faq: [] };
+      if (url) {
+        const page = await fetchWithRetry(fetch, url);
+        if (page.ok) readme = parseReadme(await page.text());
+      }
     }
     // A screenshot that can't be fetched leaves the page without one rather
     // than failing the whole build (the image pipeline would).
@@ -189,12 +201,12 @@ export const surfaceOrder = ['menuBar', 'panel', 'window', 'widget', 'palette', 
  * scenes, Stackbar 0.17.0) per plugin version, or none yet.
  */
 async function fetchRenders(fetch, url, log) {
-  const none = { plugins: {}, previews: {}, demos: {} };
+  const none = { plugins: {}, previews: {}, demos: {}, about: {} };
   const response = await fetchWithRetry(fetch, url).catch(() => undefined);
   if (!response?.ok) { log(`store: no renders yet (${url} answered ${response?.status ?? 'nothing'})`); return none; }
   const site = await response.json();
   if (site.format !== 1) return none;
-  return { plugins: site.plugins ?? {}, previews: site.previews ?? {}, demos: site.demos ?? {} };
+  return { plugins: site.plugins ?? {}, previews: site.previews ?? {}, demos: site.demos ?? {}, about: site.about ?? {} };
 }
 
 /** One version's previews, in the plugin's order, each with the renders that answer. */

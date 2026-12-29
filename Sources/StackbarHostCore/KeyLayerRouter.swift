@@ -1,5 +1,6 @@
 import Foundation
 import StackbarProtocol
+import Synchronization
 
 /// What one key press does under the registered key layers. Pure, so the
 /// rules rcmd users expect are tested on Linux; the Mac tap and the simulated
@@ -57,7 +58,7 @@ public enum KeyLayerRouter {
 /// The key layers plugins have registered, at most one each. Two plugins
 /// can't hold the same trigger: the one that registered first listens, and
 /// the other waits, reporting the conflict, until the first lets go.
-public final class KeyLayerRegistry: @unchecked Sendable {
+public final class KeyLayerRegistry: Sendable {
     public struct Registration: Equatable, Sendable {
         public var pluginID: String
         public var pluginName: String
@@ -70,10 +71,18 @@ public final class KeyLayerRegistry: @unchecked Sendable {
         }
     }
 
-    private let lock = NSLock()
-    private var registrations: [Registration] = []
+    private struct State: Sendable {
+        var registrations: [Registration] = []
+        var onChange: (@Sendable ([Registration]) -> Void)?
+    }
+
+    private let state = Mutex(State())
+
     /// Called after every change, with the layers now listening.
-    public var onChange: (@Sendable ([Registration]) -> Void)?
+    public var onChange: (@Sendable ([Registration]) -> Void)? {
+        get { state.withLock { $0.onChange } }
+        set { state.withLock { $0.onChange = newValue } }
+    }
 
     public init() {}
 
@@ -81,41 +90,41 @@ public final class KeyLayerRegistry: @unchecked Sendable {
     /// `nil` removes it. Throws the layer's problems.
     public func set(_ layer: KeyLayer?, pluginID: String, pluginName: String) throws {
         if let layer, let problem = layer.problems.first { throw SystemServiceError(problem) }
-        let listening: [Registration] = lock.withLock {
+        let (listening, callback): ([Registration], (@Sendable ([Registration]) -> Void)?) = state.withLock { state in
             if let layer {
                 let registration = Registration(pluginID: pluginID, pluginName: pluginName, layer: layer)
-                if let index = registrations.firstIndex(where: { $0.pluginID == pluginID }) {
-                    registrations[index] = registration
+                if let index = state.registrations.firstIndex(where: { $0.pluginID == pluginID }) {
+                    state.registrations[index] = registration
                 } else {
-                    registrations.append(registration)
+                    state.registrations.append(registration)
                 }
             } else {
-                registrations.removeAll { $0.pluginID == pluginID }
+                state.registrations.removeAll { $0.pluginID == pluginID }
             }
-            return listeningLocked()
+            return (Self.listening(in: state.registrations), state.onChange)
         }
-        onChange?(listening)
+        callback?(listening)
     }
 
     /// The layers presses go to: for each trigger, the first registered.
-    public var listening: [Registration] { lock.withLock { listeningLocked() } }
+    public var listening: [Registration] { state.withLock { Self.listening(in: $0.registrations) } }
 
-    public var isEmpty: Bool { lock.withLock { registrations.isEmpty } }
+    public var isEmpty: Bool { state.withLock { $0.registrations.isEmpty } }
 
     public func registration(for pluginID: String) -> Registration? {
-        lock.withLock { registrations.first { $0.pluginID == pluginID } }
+        state.withLock { $0.registrations.first { $0.pluginID == pluginID } }
     }
 
     /// The plugin that holds `pluginID`'s trigger ahead of it, by name.
     public func conflict(for pluginID: String) -> String? {
-        lock.withLock {
-            guard let index = registrations.firstIndex(where: { $0.pluginID == pluginID }) else { return nil }
-            let trigger = registrations[index].layer.trigger
-            return registrations[..<index].first { $0.layer.trigger == trigger }?.pluginName
+        state.withLock { state in
+            guard let index = state.registrations.firstIndex(where: { $0.pluginID == pluginID }) else { return nil }
+            let trigger = state.registrations[index].layer.trigger
+            return state.registrations[..<index].first { $0.layer.trigger == trigger }?.pluginName
         }
     }
 
-    private func listeningLocked() -> [Registration] {
+    private static func listening(in registrations: [Registration]) -> [Registration] {
         var seen: Set<KeyLayerTrigger> = []
         return registrations.filter { seen.insert($0.layer.trigger).inserted }
     }

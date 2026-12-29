@@ -498,13 +498,13 @@ final class PaletteSession {
             // open in this copy of the app; through Launch Services they
             // could reach another one (a dev build).
             finish()
-            AppDelegate.shared?.route(url)
+            model.router.routeURL(url)
         case .showPanel:
             finish()
-            AppDelegate.shared?.showPanel(pluginID: entry.pluginID)
+            model.router.showPanel(entry.pluginID)
         case .copy(let text):
             Platform.copy(text)
-            HUD.shared.show("Copied \(text)")
+            model.router.showHUD("Copied \(text)", false)
             finish()
         case .navigate(let target):
             guard let command = model.commands.registry.entry(CommandKey(pluginID: entry.pluginID, commandID: target.command)) else {
@@ -634,7 +634,11 @@ final class PaletteSession {
         guard case .approval(let entry, _, _) = top else { return }
         let controller = model.controller(for: entry.pluginID)
         finish()
-        AppDelegate.shared?.showSettings(plugin: controller)
+        if let controller {
+            model.router.showSettingsForPlugin(controller)
+        } else {
+            model.router.showSettings(nil)
+        }
     }
 
     /// Return in the argument fields.
@@ -803,13 +807,13 @@ final class PaletteSession {
                 if command.spec.exposure == .everywhere {
                     actions.append(Action(title: "Copy Link", shortcut: "cmd+shift+c", section: "Command") { [weak self] in
                         Platform.copy(CommandLink(key: key).url)
-                        HUD.shared.show("Copied the link")
+                        self?.model.router.showHUD("Copied the link", false)
                         self?.finish()
                     })
                 }
                 actions.append(Action(title: "Set Alias and Hotkey…", section: "Command") { [weak self] in
                     self?.finish()
-                    AppDelegate.shared?.showCommandSettings(key)
+                    self?.model.router.showCommandSettings(key)
                 })
                 actions.append(Action(title: "Disable Command", role: .critical, section: "Command") { [weak self] in
                     guard let self else { return }
@@ -848,7 +852,7 @@ final class PaletteSession {
             model.commands.memory.forget(entry)
             revision += 1
             showingActions = false
-            HUD.shared.show("Ranking reset")
+            model.router.showHUD("Ranking reset", false)
         }
     }
 

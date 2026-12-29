@@ -1,5 +1,6 @@
 import Foundation
 import StackbarProtocol
+import Synchronization
 
 /// What the user set for one command. These belong to the user, not the
 /// plugin, so they live with the host and survive plugin updates.
@@ -84,8 +85,8 @@ public struct CommandPreference: Codable, Equatable, Sendable {
 }
 
 /// Command preferences and palette usage, saved in the data directory.
-public final class CommandPreferences: @unchecked Sendable {
-    private struct Saved: Codable {
+public final class CommandPreferences: Sendable {
+    private struct Saved: Codable, Sendable {
         var commands: [CommandKey: CommandPreference] = [:]
         var spotlightEnabled = true
         /// The fallback commands the palette offers, in order; nil for
@@ -93,41 +94,55 @@ public final class CommandPreferences: @unchecked Sendable {
         var fallbacks: [CommandKey]?
     }
 
+    private struct State: Sendable {
+        var saved: Saved
+        var onChange: (@Sendable () -> Void)?
+    }
+
     private let file: URL?
-    private let lock = NSLock()
-    private var saved = Saved()
-    public var onChange: (@Sendable () -> Void)?
+    private let state: Mutex<State>
+
+    public var onChange: (@Sendable () -> Void)? {
+        get { state.withLock { $0.onChange } }
+        set { state.withLock { $0.onChange = newValue } }
+    }
 
     public init(file: URL?) {
         self.file = file
-        saved = JSONFile.read(from: file) ?? Saved()
+        self.state = Mutex(State(saved: JSONFile.read(from: file) ?? Saved()))
     }
 
     public subscript(_ key: CommandKey) -> CommandPreference {
-        lock.withLock { saved.commands[key] ?? .default }
+        state.withLock { $0.saved.commands[key] ?? .default }
     }
 
     /// The commands' Spotlight switch for all of Stackbar.
     public var spotlightEnabled: Bool {
-        get { lock.withLock { saved.spotlightEnabled } }
+        get { state.withLock { $0.saved.spotlightEnabled } }
         set {
-            lock.withLock { saved.spotlightEnabled = newValue }
-            save()
+            let (snapshot, callback) = state.withLock { state -> (Saved, (@Sendable () -> Void)?) in
+                state.saved.spotlightEnabled = newValue
+                return (state.saved, state.onChange)
+            }
+            save(snapshot, callback: callback)
         }
     }
 
     /// The fallback commands the user chose, in order; nil until they
     /// choose (`PaletteFallbacks.defaults` then).
     public var fallbacks: [CommandKey]? {
-        get { lock.withLock { saved.fallbacks } }
+        get { state.withLock { $0.saved.fallbacks } }
         set {
-            lock.withLock { saved.fallbacks = newValue }
-            save()
+            let (snapshot, callback) = state.withLock { state -> (Saved, (@Sendable () -> Void)?) in
+                state.saved.fallbacks = newValue
+                return (state.saved, state.onChange)
+            }
+            save(snapshot, callback: callback)
         }
     }
 
     public var all: [CommandKey: CommandPreference] {
-        lock.withLock { saved.commands }
+        state.withLock { $0.saved.commands }
     }
 
     public enum Problem: Error, Equatable, CustomStringConvertible {
@@ -158,7 +173,7 @@ public final class CommandPreferences: @unchecked Sendable {
         var preference = preference
         if let alias = preference.alias, !alias.trimmingCharacters(in: .whitespaces).isEmpty {
             guard let normalized = CommandPreference.normalizedAlias(alias) else { throw Problem.badAlias(alias) }
-            if let owner = lock.withLock({ saved.commands.first(where: { $0.key != key && $0.value.alias == normalized })?.key }) {
+            if let owner = state.withLock({ $0.saved.commands.first(where: { $0.key != key && $0.value.alias == normalized })?.key }) {
                 throw Problem.aliasTaken(normalized, by: owner)
             }
             if let owner = otherAliases[normalized], owner != key {
@@ -173,22 +188,23 @@ public final class CommandPreferences: @unchecked Sendable {
             for (other, owner) in otherHotkeys where HotKeySpec(other) == spec {
                 throw Problem.hotkeyTaken(hotkey, by: owner)
             }
-            if let owner = lock.withLock({ saved.commands.first(where: { $0.key != key && $0.value.hotkey.flatMap(HotKeySpec.init) == spec })?.key }) {
+            if let owner = state.withLock({ $0.saved.commands.first(where: { $0.key != key && $0.value.hotkey.flatMap(HotKeySpec.init) == spec })?.key }) {
                 throw Problem.hotkeyTaken(hotkey, by: owner.description)
             }
         } else {
             preference.hotkey = nil
         }
-        lock.withLock {
-            if preference == .default { saved.commands[key] = nil } else { saved.commands[key] = preference }
+        let (snapshot, callback) = state.withLock { state -> (Saved, (@Sendable () -> Void)?) in
+            if preference == .default { state.saved.commands[key] = nil } else { state.saved.commands[key] = preference }
+            return (state.saved, state.onChange)
         }
-        save()
+        save(snapshot, callback: callback)
     }
 
     /// The command an alias names, if any.
     public func command(forAlias alias: String) -> CommandKey? {
         let alias = alias.lowercased()
-        return lock.withLock { saved.commands.first(where: { $0.value.alias == alias })?.key }
+        return state.withLock { $0.saved.commands.first(where: { $0.value.alias == alias })?.key }
     }
 
     /// Moves the command preferences of plugin `from` to the commands with
@@ -198,64 +214,63 @@ public final class CommandPreferences: @unchecked Sendable {
     /// moved, by their new key.
     @discardableResult
     public func move(pluginID from: String, to: String, carries: (String) -> Bool = { _ in true }) -> [CommandKey] {
-        let moved: [CommandKey] = lock.withLock {
+        let (moved, snapshot, callback): ([CommandKey], Saved, (@Sendable () -> Void)?) = state.withLock { state in
             var moved: [CommandKey] = []
-            for (key, preference) in saved.commands where key.pluginID == from && carries(key.commandID) {
+            for (key, preference) in state.saved.commands where key.pluginID == from && carries(key.commandID) {
                 let target = CommandKey(pluginID: to, commandID: key.commandID)
-                saved.commands[key] = nil
-                if saved.commands[target] == nil {
-                    saved.commands[target] = preference
+                state.saved.commands[key] = nil
+                if state.saved.commands[target] == nil {
+                    state.saved.commands[target] = preference
                     moved.append(target)
                 }
             }
-            return moved.sorted()
+            return (moved.sorted(), state.saved, state.onChange)
         }
-        save()
+        save(snapshot, callback: callback)
         return moved
     }
 
     /// Drops the preferences of commands that no longer exist.
     public func retain(only keys: Set<CommandKey>) {
-        let changed: Bool = lock.withLock {
-            let before = saved.commands.count
-            saved.commands = saved.commands.filter { keys.contains($0.key) }
-            return saved.commands.count != before
+        let (changed, snapshot, callback): (Bool, Saved, (@Sendable () -> Void)?) = state.withLock { state in
+            let before = state.saved.commands.count
+            state.saved.commands = state.saved.commands.filter { keys.contains($0.key) }
+            return (state.saved.commands.count != before, state.saved, state.onChange)
         }
-        if changed { save() }
+        if changed { save(snapshot, callback: callback) }
     }
 
-    private func save() {
+    private func save(_ snapshot: Saved, callback: (@Sendable () -> Void)?) {
         if let file {
-            try? JSONFile.write(lock.withLock { saved }, to: file, encoder: .readable)
+            try? JSONFile.write(snapshot, to: file, encoder: .readable)
         }
-        onChange?()
+        callback?()
     }
 }
 
 /// How often and how recently each palette entry was used, decaying with a
 /// 14-day half-life, so what you use now ranks first.
-public final class PaletteUsage: @unchecked Sendable {
-    private struct Use: Codable {
+public final class PaletteUsage: Sendable {
+    private struct Use: Codable, Sendable {
         var score: Double
         var last: Date
     }
 
     public static let halfLife: Double = 14 * 24 * 3600
     private let writer: DeferredFileWriter?
-    private let lock = NSLock()
-    private var uses: [String: Use] = [:]
+    private let uses: Mutex<[String: Use]>
     private let now: @Sendable () -> Date
 
     public init(file: URL?, now: @escaping @Sendable () -> Date = Date.init) {
         writer = file.map(DeferredFileWriter.init)
         self.now = now
-        uses = JSONFile.read(from: file) ?? [:]
+        self.uses = Mutex(JSONFile.read(from: file) ?? [:])
     }
 
     /// Records one use of the entry with this id.
     public func record(_ id: String) {
         let time = now()
-        lock.withLock {
+        uses.withLock { uses in
             let current = uses[id].map { $0.score * Self.decay(from: $0.last, to: time) } ?? 0
             uses[id] = Use(score: current + 1, last: time)
             if uses.count > 2000 {
@@ -272,7 +287,7 @@ public final class PaletteUsage: @unchecked Sendable {
     /// Carries the use of plugin `from`'s commands and root rows over to
     /// plugin `to` (see `PaletteMemory.carried`), adding to what is there.
     public func move(pluginID from: String, to: String, carries: (String) -> Bool = { _ in true }) {
-        lock.withLock {
+        uses.withLock { uses in
             for (id, use) in uses {
                 guard let target = PaletteMemory.carried(id, from: from, to: to, carries: carries) else { continue }
                 uses[id] = nil
@@ -288,20 +303,20 @@ public final class PaletteUsage: @unchecked Sendable {
 
     /// Forgets one entry's use (⌘K's Reset Ranking).
     public func forget(_ id: String) {
-        lock.withLock { uses[id] = nil }
+        uses.withLock { $0[id] = nil }
         save()
     }
 
     /// Forgets every use (Settings' Clear Search History).
     public func clear() {
-        lock.withLock { uses = [:] }
+        uses.withLock { $0 = [:] }
         save()
     }
 
     /// The decayed use count of an entry (0 when never used).
     public func score(_ id: String) -> Double {
         let time = now()
-        return lock.withLock { uses[id].map { $0.score * Self.decay(from: $0.last, to: time) } ?? 0 }
+        return uses.withLock { $0[id].map { $0.score * Self.decay(from: $0.last, to: time) } ?? 0 }
     }
 
     /// How long "Recent" in the palette remembers a use.
@@ -311,7 +326,7 @@ public final class PaletteUsage: @unchecked Sendable {
     /// decayed score never reaches zero, so the score can't say this.
     public func isRecent(_ id: String) -> Bool {
         let time = now()
-        return lock.withLock { uses[id].map { time.timeIntervalSince($0.last) < Self.recentWindow } ?? false }
+        return uses.withLock { $0[id].map { time.timeIntervalSince($0.last) < Self.recentWindow } ?? false }
     }
 
     static func decay(from: Date, to: Date) -> Double {
@@ -322,7 +337,7 @@ public final class PaletteUsage: @unchecked Sendable {
     /// written. A use on Return doesn't wait.
     private func save(wait: Bool = true) {
         guard let writer else { return }
-        let snapshot = lock.withLock { uses }
+        let snapshot = uses.withLock { $0 }
         writer.write { try? JSONEncoder().encode(snapshot) }
         if wait { writer.flush() }
     }

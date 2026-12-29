@@ -1,5 +1,6 @@
 import Foundation
 import StackbarProtocol
+import Synchronization
 
 /// Hands a plugin over to the one that `replaces` it: two plugins merged into
 /// one, or one renamed.
@@ -11,7 +12,7 @@ import StackbarProtocol
 /// happens once and is remembered, so turning the old plugin back on later
 /// doesn't hand it over again. What happens to the old plugin itself (turned
 /// off, offered for uninstall) is the app's part.
-public final class PluginHandover: @unchecked Sendable {
+public final class PluginHandover: Sendable {
     public struct Record: Codable, Equatable, Sendable {
         /// The plugin that was replaced.
         public var from: String
@@ -22,27 +23,26 @@ public final class PluginHandover: @unchecked Sendable {
 
     private let file: URL?
     private let log: any HostLogger
-    private let lock = NSLock()
-    private var records: [Record] = []
+    private let records: Mutex<[Record]>
 
     public init(file: URL?, log: any HostLogger = HostLog.shared) {
         self.file = file
         self.log = log
-        records = JSONFile.read(from: file, decoder: .ledger, log: log) ?? []
+        self.records = Mutex(JSONFile.read(from: file, decoder: .ledger, log: log) ?? [])
     }
 
-    public var all: [Record] { lock.withLock { records } }
+    public var all: [Record] { records.withLock { $0 } }
 
     /// The plugins `manifest` replaces that haven't been handed over to it yet.
     public func pending(for manifest: Manifest) -> [String] {
-        let done = lock.withLock { Set(records.filter { $0.to == manifest.id }.map(\.from)) }
+        let done = records.withLock { Set($0.filter { $0.to == manifest.id }.map(\.from)) }
         var seen = Set<String>()
         return (manifest.replaces ?? []).filter { $0 != manifest.id && !done.contains($0) && seen.insert($0).inserted }
     }
 
     /// The plugin that took `pluginID` over, if one did.
     public func replacement(of pluginID: String) -> String? {
-        lock.withLock { records.last { $0.from == pluginID }?.to }
+        records.withLock { $0.last { $0.from == pluginID }?.to }
     }
 
     /// Moves what the user set up for plugin `from`'s commands to plugin
@@ -63,24 +63,17 @@ public final class PluginHandover: @unchecked Sendable {
         }
         let moved = preferences.move(pluginID: from, to: to, carries: carries)
         memory?.handOver(from: from, to: to, carries: carries)
-        lock.withLock {
+        records.withLock { records in
             records.removeAll { $0.from == from && $0.to == to }
             records.append(Record(from: from, to: to, at: now))
-        }
-        save()
-        return moved
-    }
-
-    /// Writes the records under the lock, so two hand-overs can't land on
-    /// disk in the wrong order; a failed write is logged.
-    private func save() {
-        guard let file else { return }
-        lock.withLock {
-            do {
-                try JSONFile.write(records, to: file, encoder: .ledger)
-            } catch {
-                log.write(.error, "could not save plugin hand-overs to \(file.lastPathComponent): \(error)")
+            if let file {
+                do {
+                    try JSONFile.write(records, to: file, encoder: .ledger)
+                } catch {
+                    log.write(.error, "could not save plugin hand-overs to \(file.lastPathComponent): \(error)")
+                }
             }
         }
+        return moved
     }
 }

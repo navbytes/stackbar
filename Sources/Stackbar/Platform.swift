@@ -13,9 +13,9 @@ enum Platform {
     /// A user notification. Uses UserNotifications in a real app bundle; an
     /// unbundled development build (`swift run Stackbar`) has no bundle id, where
     /// that framework crashes, so it falls back to AppleScript.
-    static func notify(_ note: HostNotification) {
+    static func notify(_ note: HostNotification, router: NotificationRouter) {
         if Bundle.main.bundleIdentifier != nil, Bundle.main.bundleURL.pathExtension == "app" {
-            NotificationRouter.shared.post(note)
+            router.post(note)
         } else {
             let script = "display notification \(appleScriptString(note.body ?? "")) with title \(appleScriptString(note.title)) subtitle \(appleScriptString(note.pluginName))"
             let process = Process()

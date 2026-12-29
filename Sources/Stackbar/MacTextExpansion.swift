@@ -6,12 +6,14 @@ import StackbarProtocol
 
 extension MacSystem {
     func setExpansions(_ expansions: [TextExpansion], pluginID: String, pluginName: String) throws -> ExpansionStatus {
-        try MacTextExpansion.registry.set(expansions, pluginID: pluginID, pluginName: pluginName)
-        return Self.onMainActor { MacTextExpansion.shared.sync(prompting: !expansions.isEmpty); return MacTextExpansion.shared.status(for: pluginID) }
+        let expansion = textExpansion
+        try expansion.registry.set(expansions, pluginID: pluginID, pluginName: pluginName)
+        return Self.onMainActor { expansion.sync(prompting: !expansions.isEmpty); return expansion.status(for: pluginID) }
     }
 
     func expansionStatus(pluginID: String) -> ExpansionStatus {
-        Self.onMainActor { MacTextExpansion.shared.status(for: pluginID) }
+        let expansion = textExpansion
+        return Self.onMainActor { expansion.status(for: pluginID) }
     }
 
     fileprivate static func onMainActor<T: Sendable>(_ body: @MainActor () -> T) -> T {
@@ -32,8 +34,7 @@ extension MacSystem {
 /// list are skipped.
 @MainActor
 final class MacTextExpansion {
-    static let shared = MacTextExpansion()
-    nonisolated static let registry = TextExpansionRegistry()
+    nonisolated let registry = TextExpansionRegistry()
 
     /// The user's switch (Settings › Privacy & Secrets).
     static let enabledKey = "textExpansion"
@@ -52,13 +53,13 @@ final class MacTextExpansion {
         place: .tailAppendEventTap,
         options: .listenOnly,
         events: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown],
-        isWanted: { !MacTextExpansion.registry.isEmpty && MacTextExpansion.isEnabled },
+        isWanted: { [weak self] in guard let self else { return false }; return !self.registry.isEmpty && self.isEnabled },
         onStart: { [weak self] in
             guard let self else { return }
             self.frontChanged(NSWorkspace.shared.frontmostApplication)
-            self.observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+            self.observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-                MainActor.assumeIsolated { MacTextExpansion.shared.frontChanged(app) }
+                MainActor.assumeIsolated { self?.frontChanged(app) }
             })
         },
         onStop: { [weak self] in
@@ -77,26 +78,26 @@ final class MacTextExpansion {
     private var excludedFront = false
     private var observers: [NSObjectProtocol] = []
 
-    private init() {
+    init() {
         UserDefaults.standard.register(defaults: [Self.enabledKey: true, Self.excludedKey: Self.defaultExcluded])
-        Self.registry.onChange = { live in
-            Task { @MainActor in MacTextExpansion.shared.matcher.update(live) }
+        registry.onChange = { [weak self] live in
+            Task { @MainActor in self?.matcher.update(live) }
         }
     }
 
-    static var isEnabled: Bool {
-        get { UserDefaults.standard.bool(forKey: enabledKey) }
+    var isEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.enabledKey) }
         set {
-            UserDefaults.standard.set(newValue, forKey: enabledKey)
-            shared.sync(prompting: newValue)
+            UserDefaults.standard.set(newValue, forKey: Self.enabledKey)
+            sync(prompting: newValue)
         }
     }
 
-    static var excludedApps: [String] {
-        get { UserDefaults.standard.stringArray(forKey: excludedKey) ?? defaultExcluded }
+    var excludedApps: [String] {
+        get { UserDefaults.standard.stringArray(forKey: Self.excludedKey) ?? Self.defaultExcluded }
         set {
-            UserDefaults.standard.set(newValue, forKey: excludedKey)
-            shared.frontChanged(NSWorkspace.shared.frontmostApplication)
+            UserDefaults.standard.set(newValue, forKey: Self.excludedKey)
+            frontChanged(NSWorkspace.shared.frontmostApplication)
         }
     }
 
@@ -105,23 +106,23 @@ final class MacTextExpansion {
     /// Creates the listener when keywords exist and expansion is on, and
     /// removes it otherwise.
     func sync(prompting: Bool) {
-        matcher.update(Self.registry.live)
+        matcher.update(registry.live)
         eventTap.sync(prompting: prompting)
     }
 
     func status(for pluginID: String) -> ExpansionStatus {
-        let count = Self.registry.count(for: pluginID)
+        let count = registry.count(for: pluginID)
         guard count > 0 else { return .off }
-        let enabled = Self.isEnabled
+        let enabled = isEnabled
         let trusted = AXIsProcessTrusted()
         let secure = MacKeyLayer.secureInputHolder()
         return ExpansionStatus(listening: enabled && eventTap.isListening && trusted && secure == nil, keywords: count, turnedOff: !enabled,
-                               needsAccessibility: !trusted, secureInputApp: secure, taken: Self.registry.taken(for: pluginID))
+                               needsAccessibility: !trusted, secureInputApp: secure, taken: registry.taken(for: pluginID))
     }
 
     /// For Settings: how many keywords are live, from how many plugins.
     var summary: (keywords: Int, plugins: [String], listening: Bool, needsAccessibility: Bool) {
-        let live = Self.registry.live
+        let live = registry.live
         let names = live.reduce(into: [String]()) { if !$0.contains($1.pluginName) { $0.append($1.pluginName) } }
         return (live.count, names, eventTap.isListening, !AXIsProcessTrusted())
     }
@@ -131,7 +132,7 @@ final class MacTextExpansion {
         let id = app?.bundleIdentifier ?? ""
         // Never in Stackbar's own windows (the palette, Settings), where a
         // keyword is being typed into a snippet, not used.
-        excludedFront = app?.processIdentifier == getpid() || Self.excludedApps.contains(id)
+        excludedFront = app?.processIdentifier == getpid() || excludedApps.contains(id)
     }
 
     // MARK: Typing

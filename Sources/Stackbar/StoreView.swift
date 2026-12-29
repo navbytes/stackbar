@@ -138,7 +138,7 @@ struct StoreBrowser: View {
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(sourcesLine).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                Button("Sources and Updates…") { AppDelegate.shared?.showSettings(tab: .store) }
+                Button("Sources and Updates…") { model.router.showSettings(.store) }
                     .buttonStyle(.link)
                     .font(.caption)
             }
