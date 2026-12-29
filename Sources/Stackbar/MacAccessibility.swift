@@ -50,6 +50,11 @@ enum AXWorker {
         return value
     }
 
+    static func element(_ element: AXUIElement, _ attribute: String, timeout seconds: Float = timeout) -> AXUIElement? {
+        guard let value = copy(element, attribute), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return timed(value as! AXUIElement, seconds) // swiftlint:disable:this force_cast
+    }
+
     static func elements(_ element: AXUIElement, _ attribute: String, timeout seconds: Float = timeout) -> [AXUIElement] {
         // The timeout isn't passed on to the elements read from one.
         ((copy(element, attribute) as? [AXUIElement]) ?? []).map { timed($0, seconds) }
