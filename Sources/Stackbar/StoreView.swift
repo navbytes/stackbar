@@ -417,11 +417,7 @@ struct StoreRow: View {
         .contextMenu {
             StoreItemMenu(item: item, store: store, open: open) { confirmingUninstall = true }
         }
-        .modifier(UninstallDialog(isPresented: $confirmingUninstall, name: entry.name, canTurnOff: store.isOn(entry) == true) { deleteData in
-            Task { await store.uninstall(entry, deleteData: deleteData) }
-        } turnOff: {
-            store.setOn(entry, false)
-        })
+        .storeUninstallDialog(isPresented: $confirmingUninstall, entry: entry, store: store)
     }
 
     private var subtitle: String {

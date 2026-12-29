@@ -43,5 +43,24 @@ enum AXWorker {
         AXUIElementSetMessagingTimeout(element, seconds)
         return element
     }
+
+    static func copy(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
+        return value
+    }
+
+    static func elements(_ element: AXUIElement, _ attribute: String, timeout seconds: Float = timeout) -> [AXUIElement] {
+        // The timeout isn't passed on to the elements read from one.
+        ((copy(element, attribute) as? [AXUIElement]) ?? []).map { timed($0, seconds) }
+    }
+
+    static func string(_ element: AXUIElement, _ attribute: String) -> String? {
+        copy(element, attribute) as? String
+    }
+
+    static func bool(_ element: AXUIElement, _ attribute: String) -> Bool {
+        (copy(element, attribute) as? Bool) ?? false
+    }
 }
 #endif

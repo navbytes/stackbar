@@ -1001,6 +1001,16 @@ struct UninstallDialog: ViewModifier {
         }
     }
 }
+
+extension View {
+    func storeUninstallDialog(isPresented: Binding<Bool>, entry: PluginIndex.Entry, store: StoreModel) -> some View {
+        modifier(UninstallDialog(isPresented: isPresented, name: entry.name, canTurnOff: store.isOn(entry) == true) { deleteData in
+            Task { await store.uninstall(entry, deleteData: deleteData) }
+        } turnOff: {
+            store.setOn(entry, false)
+        })
+    }
+}
 /// Settings › Privacy: the crash-report switch.
 /// The switch for text expansion and the apps it skips. Plugins register
 /// keywords; this is where the user can stop all of it at once.

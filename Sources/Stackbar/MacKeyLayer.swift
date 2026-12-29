@@ -268,7 +268,7 @@ final class KeyLayerOverlay {
     func show(_ layer: KeyLayer, running: [RunningApp]) {
         let entries = Self.entries(layer, running: running)
         guard !entries.isEmpty else { return }
-        let panel = self.panel ?? make()
+        let panel = self.panel ?? HUD.makeOverlayPanel()
         self.panel = panel
         let view = NSHostingView(rootView: KeyLayerOverlayView(trigger: layer.trigger, entries: entries))
         panel.contentView = view
@@ -299,17 +299,6 @@ final class KeyLayerOverlay {
             guard binding.launch, let id = binding.apps.first, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
             return Entry(key: binding.key, name: url.deletingPathExtension().lastPathComponent, icon: NSWorkspace.shared.icon(forFile: url.path), isRunning: false, isFront: false)
         }
-    }
-
-    private func make() -> NSPanel {
-        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.level = .statusBar
-        panel.ignoresMouseEvents = true
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        return panel
     }
 }
 
