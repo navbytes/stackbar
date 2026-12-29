@@ -3,6 +3,11 @@
 Each release's section is its release notes on GitHub and in the update
 window. Write for people who use Stackbar, not for the code.
 
+## 0.92.2
+
+### Improved
+- **Instant plugin startup across Stackbar updates.** Store plugins now reuse compatible signed prebuilt helpers across Stackbar updates (including across recent protocol versions) instead of recompiling locally when a new release lands, and silently upgrade to exact helpers in the background once published. Macs without Xcode or Command Line Tools stay working seamlessly right after an update too.
+
 ## 0.92.1
 
 ### Added

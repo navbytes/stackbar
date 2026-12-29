@@ -115,9 +115,12 @@ in `StackbarHostCore` or `StackbarProtocol` so Linux CI tests it.
    verifies that the built helper's manifest matches the signed bundle's id and
    capabilities.
 5. **Protocol discipline.** Any new `HostCall` or `ViewNode` bumps
-   `StackbarProtocolVersion.current`, declares its requirement/budget in
-   `HostCall+Description.swift`, updates `AuthoringGuide.swift`, and regenerates
-   `llms.txt` and `docs/surface-parity.md` via `scripts/generate-docs.sh`.
+   `StackbarProtocolVersion.current`, keeps wire additions backward-compatible
+   back to `StackbarProtocolVersion.minimumSupported` (so signed prebuilt
+   helpers keep running immediately across Stackbar updates), declares its
+   requirement/budget in `HostCall+Description.swift`, updates
+   `AuthoringGuide.swift`, and regenerates `llms.txt` and
+   `docs/surface-parity.md` via `scripts/generate-docs.sh`.
 
 ## 5. Verification Gates
 
