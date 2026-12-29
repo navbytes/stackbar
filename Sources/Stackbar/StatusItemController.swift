@@ -169,14 +169,14 @@ final class StatusItemController: NSObject, NSPopoverDelegate {
         var focused: CFTypeRef?
         guard AXUIElementCopyAttributeValue(application, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
               let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
-        let element = AXWorker.timed(unsafeBitCast(focused, to: AXUIElement.self))
+        let element = AXWorker.timed(unsafeDowncast(focused, to: AXUIElement.self))
         var range: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &range) == .success, let range else { return nil }
         var bounds: CFTypeRef?
         guard AXUIElementCopyParameterizedAttributeValue(element, kAXBoundsForRangeParameterizedAttribute as CFString, range, &bounds) == .success,
               let bounds, CFGetTypeID(bounds) == AXValueGetTypeID() else { return nil }
         var rect = CGRect.zero
-        guard AXValueGetValue(unsafeBitCast(bounds, to: AXValue.self), .cgRect, &rect), rect.origin != .zero else { return nil }
+        guard AXValueGetValue(unsafeDowncast(bounds, to: AXValue.self), .cgRect, &rect), rect.origin != .zero else { return nil }
         // Accessibility measures from the top-left of the main screen.
         let flipped = NSRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: max(rect.width, 1), height: max(rect.height, 1))
         return NSScreen.screens.contains { $0.frame.intersects(flipped) } ? flipped : nil

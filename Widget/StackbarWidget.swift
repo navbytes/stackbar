@@ -119,8 +119,7 @@ struct StackbarWidgetView: View {
             // The app writes the widget's remote images beside the snapshot;
             // the extension doesn't fetch.
             let images = Set(snapshot.images ?? [])
-            let store = WidgetSnapshotStore.shared()
-            let remote: @Sendable (String) -> Data? = { url in images.contains(url) ? store.imageData(for: url) : nil }
+            let remote = WidgetImageLoader(store: WidgetSnapshotStore.shared(), allowed: images)
             WidgetContentView(layers: layers, size: size, margins: margins)
                 .environment(\.stackbarNow, entry.date)
                 .environment(\.stackbarRemoteImage, remote)
@@ -146,6 +145,14 @@ struct StackbarWidgetView: View {
     }
 
     private var size: WidgetSize { WidgetSize(family) }
+}
+
+struct WidgetImageLoader: StackbarImageLoader {
+    let store: WidgetSnapshotStore
+    let allowed: Set<String>
+    func callAsFunction(_ url: String) -> Data? {
+        allowed.contains(url) ? store.imageData(for: url) : nil
+    }
 }
 
 extension WidgetSize {

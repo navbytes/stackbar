@@ -3,6 +3,7 @@ import AppKit
 import Observation
 import StackbarHostCore
 import StackbarProtocol
+import StackbarUI
 
 /// What the palette is showing: the search over everything at the root, and
 /// a stack above it of a command's argument fields or its live view. Esc pops
@@ -583,7 +584,8 @@ final class PaletteSession {
             opening = true
             openToken += 1
             let token = openToken
-            Task {
+            Task { [weak self] in
+                guard let self else { return }
                 let opened = await model.commands.openView(entry.key, query: query, context: context)
                 // The palette was hidden, reset or went back while the
                 // plugin started: this view belongs to nothing now.
@@ -662,7 +664,7 @@ final class PaletteSession {
     }
 
     /// Kept clipboard images, for a row preview's image.
-    func imageData(for pluginID: String) -> (@Sendable (String) -> Data?)? {
+    func imageData(for pluginID: String) -> (any StackbarImageLoader)? {
         model.controller(for: pluginID).flatMap(AppModel.previewImages(for:))
     }
 

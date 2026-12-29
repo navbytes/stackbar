@@ -9,9 +9,41 @@ import StackbarProtocol
 /// Sends a plugin's action back to it: a click, a toggle, a submitted field.
 public typealias SendAction = @MainActor (ActionID, EventValue?) -> Void
 
+/// Defunctionalized image lookup injected via SwiftUI `EnvironmentValues`,
+/// avoiding closure-typed `@Entry` properties that defeat environment diffing.
+public protocol StackbarImageLoader: Sendable {
+    func callAsFunction(_ key: String) -> Data?
+}
+
+/// Dictionary-backed image loader for headless snapshots and static renders.
+public struct DictionaryImageLoader: StackbarImageLoader {
+    public let images: [String: Data]
+    public init(images: [String: Data]) { self.images = images }
+    public func callAsFunction(_ key: String) -> Data? { images[key] }
+}
+
+/// Defunctionalized scroll-to-row helper backed by a `ScrollViewProxy`.
+public struct StackbarScroller {
+    private let proxy: ScrollViewProxy
+    private let animatedTop: Bool
+
+    public init(proxy: ScrollViewProxy, animatedTop: Bool = false) {
+        self.proxy = proxy
+        self.animatedTop = animatedTop
+    }
+
+    @MainActor public func callAsFunction(_ id: String) {
+        if animatedTop {
+            withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(id, anchor: .top) }
+        } else {
+            proxy.scrollTo(id)
+        }
+    }
+}
+
 extension EnvironmentValues {
     /// Loads an image the host keeps (a clipboard image) for row previews.
-    @Entry public var stackbarImageData: (@Sendable (String) -> Data?)?
+    @Entry public var stackbarImageData: (any StackbarImageLoader)? = nil
     /// Widgets draw controls but can't act on them.
     @Entry public var stackbarReadOnly: Bool = false
     /// The row a keyboard-driven list has selected, drawn highlighted.
@@ -20,7 +52,7 @@ extension EnvironmentValues {
     @Entry var stackbarRowNumbers: [String: Int] = [:]
     /// Scrolls the enclosing panel to a row key. Set by the host's scroll
     /// view so keyboard selection stays visible.
-    @Entry public var stackbarScrollTo: (@MainActor (String) -> Void)? = nil
+    @Entry public var stackbarScrollTo: StackbarScroller? = nil
     /// Changes every time the host shows the surface again (the popover
     /// reopens), so lists reset their filter and take focus.
     @Entry public var stackbarShownCount: Int = 0
@@ -33,7 +65,7 @@ extension EnvironmentValues {
     /// The bytes of a remote image (`ImageSource.url`) the host has fetched
     /// for this plugin, or `nil` while it hasn't. Set by the app and by
     /// `Snapshot`.
-    @Entry public var stackbarRemoteImage: (@Sendable (String) -> Data?)? = nil
+    @Entry public var stackbarRemoteImage: (any StackbarImageLoader)? = nil
     /// Drawing for `Snapshot`: AppKit-backed controls (text fields, pickers)
     /// don't render off screen, so they draw as SwiftUI look-alikes.
     @Entry public var stackbarSnapshot: Bool = false

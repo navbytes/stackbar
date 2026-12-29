@@ -235,7 +235,7 @@ extension HostCall {
         switch self {
         case .oauthToken, .chooseFile, .chooseFolder, .saveFile, .pickColor, .captureScreenText:
             return nil
-        case .http(let request):
+        case .http:
             // The host may let a call run up to its whole-call maximum (redirects
             // and a slow trickle keep the idle timeout from firing), so wait
             // for that, not just for the request's own timeout.
