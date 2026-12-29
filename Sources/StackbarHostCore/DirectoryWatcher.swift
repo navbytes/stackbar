@@ -68,6 +68,15 @@ public final class DirectoryWatcher: @unchecked Sendable {
     }
 
     private func scan() -> [String: String] {
+        if fileExtension == "swift" {
+            var result: [String: String] = [:]
+            for item in PluginSource.discover(in: directory) {
+                if let fingerprint = PluginSource.fingerprint(of: item) {
+                    result[item.path] = fingerprint
+                }
+            }
+            return result
+        }
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey])) ?? []
         var result: [String: String] = [:]
         for file in files where file.pathExtension == fileExtension {

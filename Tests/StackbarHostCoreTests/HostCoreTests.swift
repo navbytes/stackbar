@@ -83,9 +83,9 @@ final class PluginBuilderTests: XCTestCase {
         XCTAssertEqual(PluginBuilder.sanitizedName("my plugin.v2"), "my-plugin-v2")
         let manifest = PluginBuilder.manifest(stackbarPackage: URL(fileURLWithPath: "/src/Stackbar"), targets: ["Clock_ab"])
         XCTAssertTrue(manifest.contains(#".package(path: "/src/Stackbar")"#))
-        XCTAssertTrue(manifest.contains(#".executableTarget(name: "Clock_ab", dependencies: [.product(name: "StackbarKit", package: "stackbar")], path: "Sources/Clock_ab")"#))
+        XCTAssertTrue(manifest.contains(#".executableTarget(name: "Clock_ab", dependencies: [.product(name: "StackbarKit", package: "stackbar")], path: "Sources/Clock_ab", linkerSettings: [.unsafeFlags(["-Xlinker", "--export-dynamic"], .when(platforms: [.linux]))])"#), manifest)
         let linked = PluginBuilder.manifest(stackbarPackage: URL(fileURLWithPath: "/src/Stackbar"), targets: ["Clock_ab"], infoPlist: URL(fileURLWithPath: "/w/Info.plist"))
-        XCTAssertTrue(linked.contains(#"path: "Sources/Clock_ab", linkerSettings: [.unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist", "-Xlinker", "/w/Info.plist"], .when(platforms: [.macOS]))]),"#), linked)
+        XCTAssertTrue(linked.contains(#"path: "Sources/Clock_ab", linkerSettings: [.unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist", "-Xlinker", "/w/Info.plist"], .when(platforms: [.macOS])), .unsafeFlags(["-Xlinker", "--export-dynamic"], .when(platforms: [.linux]))]),"#), linked)
 
         // The id is written over the placeholder without changing the size.
         let binary = Data("head".utf8) + Data(PluginBuilder.placeholderInfoPlist.utf8) + Data("tail".utf8)

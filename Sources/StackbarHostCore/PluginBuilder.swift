@@ -91,8 +91,15 @@ public struct PluginBuilder: Sendable {
         // The key covers StackbarKit too: after an update of Stackbar, a plugin
         // built against the old StackbarKit must be rebuilt, not reused.
         let key = Self.cacheKey(code + Data("\(configuration)|\(stackbarPackage.path)|\(kit)|\(Self.layoutVersion)".utf8))
-        let target = Self.targetName(source.deletingPathExtension().lastPathComponent, key: key)
+        let target = Self.targetName(PluginSource.stem(of: source), key: key)
         return (target, workspace.appendingPathComponent(".build/\(configuration)/\(target)"))
+    }
+
+    func buildProduct(source: URL, snapshot: PluginSource.Snapshot, kit: String) -> (target: String, binary: URL) {
+        let keyMaterial = snapshot.isFolder
+            ? Data(snapshot.sourceDigest.utf8)
+            : (snapshot.swiftFiles[snapshot.entryFile] ?? Data())
+        return buildProduct(source: source, code: keyMaterial, kit: kit)
     }
 
     /// Whether `build` would find this source already compiled here.
@@ -100,10 +107,14 @@ public struct PluginBuilder: Sendable {
         FileManager.default.isExecutableFile(atPath: buildProduct(source: source, code: code, kit: stackbarKit).binary.path)
     }
 
+    public func hasCachedBuild(source: URL, snapshot: PluginSource.Snapshot) -> Bool {
+        FileManager.default.isExecutableFile(atPath: buildProduct(source: source, snapshot: snapshot, kit: stackbarKit).binary.path)
+    }
+
     public func build(source: URL, ticket: BuildTicket? = nil) throws -> Output {
-        let code = try Data(contentsOf: source)
+        let snapshot = try PluginSource.load(source)
         let kit = Self.frameworkDigest(stackbarPackage)
-        let (target, binary) = buildProduct(source: source, code: code, kit: kit)
+        let (target, binary) = buildProduct(source: source, snapshot: snapshot, kit: kit)
         let sourcesDir = workspace.appendingPathComponent("Sources/\(target)", isDirectory: true)
 
         if FileManager.default.isExecutableFile(atPath: binary.path) {
@@ -113,7 +124,7 @@ public struct PluginBuilder: Sendable {
 
         // A helper the store or the app built from exactly this source and
         // StackbarKit: the same program, without a slow first build.
-        let sourceDigest = SHA256.hex(code)
+        let sourceDigest = snapshot.sourceDigest
         if usesPrebuilt, let prebuilt = PrebuiltHelpers.find(PrebuiltHelpers.exactName(sourceDigest: sourceDigest, stackbarKit: kit), in: prebuiltDirectories) {
             return Output(binary: prebuilt, cached: true)
         }
@@ -132,7 +143,7 @@ public struct PluginBuilder: Sendable {
         Self.lock.lock()
         defer { Self.lock.unlock() }
         if ticket?.isCancelled == true { throw Superseded() }
-        try FileManager.default.createDirectory(at: sourcesDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: workspace.appendingPathComponent("Sources", isDirectory: true), withIntermediateDirectories: true)
         let fileLock = try FileLock(workspace.appendingPathComponent(".stackbar-build.lock"))
         defer { fileLock.unlock() }
         if ticket?.isCancelled == true { throw Superseded() }
@@ -141,8 +152,22 @@ public struct PluginBuilder: Sendable {
             return Output(binary: binary, cached: true)
         }
 
-        let copied = sourcesDir.appendingPathComponent("Plugin.swift")
-        try code.write(to: copied)
+        try? FileManager.default.removeItem(at: sourcesDir)
+        try FileManager.default.createDirectory(at: sourcesDir, withIntermediateDirectories: true)
+        if snapshot.isFolder {
+            for (relativePath, data) in snapshot.swiftFiles {
+                let dest = sourcesDir.appendingPathComponent(relativePath)
+                try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: dest)
+            }
+            if !snapshot.resources.isEmpty {
+                let generated = try Self.embeddedResourcesSwift(snapshot.resources)
+                try Data(generated.utf8).write(to: sourcesDir.appendingPathComponent("_StackbarResources.generated.swift"))
+            }
+        } else {
+            let copied = sourcesDir.appendingPathComponent("Plugin.swift")
+            try (snapshot.swiftFiles[snapshot.entryFile] ?? Data()).write(to: copied)
+        }
         let targets = try pruneAndList(keeping: target)
         let infoPlist = workspace.appendingPathComponent("Info.plist")
         try Data(Self.placeholderInfoPlist.utf8).write(to: infoPlist, options: .atomic)
@@ -150,11 +175,19 @@ public struct PluginBuilder: Sendable {
 
         let (status, log) = try Self.run(Self.swift + ["build", "-c", configuration, "--package-path", workspace.path, "--product", target], timeout: timeout)
         guard status == 0, FileManager.default.isExecutableFile(atPath: binary.path) else {
+            let targetMarker = "Sources/\(target)/"
             let diagnostics = Self.parseDiagnostics(log).compactMap { diagnostic -> BuildDiagnostic? in
                 var mapped = diagnostic
-                if diagnostic.file.hasSuffix("Sources/\(target)/Plugin.swift") {
-                    mapped.file = source.path
-                } else if diagnostic.file.contains("/Sources/") && diagnostic.file.hasSuffix("/Plugin.swift") {
+                if let range = diagnostic.file.range(of: targetMarker) {
+                    let relative = String(diagnostic.file[range.upperBound...])
+                    if snapshot.isFolder {
+                        if relative != "_StackbarResources.generated.swift" {
+                            mapped.file = source.appendingPathComponent(relative).path
+                        }
+                    } else if relative == "Plugin.swift" {
+                        mapped.file = source.path
+                    }
+                } else if diagnostic.file.contains("/Sources/") {
                     return nil // another plugin's target; not this build's problem
                 }
                 return mapped
@@ -162,6 +195,35 @@ public struct PluginBuilder: Sendable {
             throw Failure(diagnostics: diagnostics, log: Self.trimmed(log))
         }
         return Output(binary: binary, cached: false)
+    }
+
+    /// Generates a Swift file that embeds `resources` directly inside the helper
+    /// executable and exports `stackbar_plugin_resources` for `PluginResources`.
+    static func embeddedResourcesSwift(_ resources: [String: Data]) throws -> String {
+        var encoded: [String: String] = [:]
+        encoded.reserveCapacity(resources.count)
+        for (path, data) in resources {
+            encoded[path] = data.base64EncodedString()
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let payloadBase64 = try encoder.encode(encoded).base64EncodedString()
+        return """
+        import Foundation
+
+        private let _stackbarResourcesAddress: (UInt, Int) = {
+            let data = Data(base64Encoded: "\(payloadBase64)") ?? Data()
+            let buffer = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: max(data.count, 1))
+            _ = data.copyBytes(to: buffer)
+            return (UInt(bitPattern: buffer.baseAddress!), data.count)
+        }()
+
+        @_cdecl("stackbar_plugin_resources")
+        public func _stackbarPluginResources(_ length: UnsafeMutablePointer<Int>) -> UnsafePointer<UInt8>? {
+            length.pointee = _stackbarResourcesAddress.1
+            return UnsafePointer<UInt8>(bitPattern: _stackbarResourcesAddress.0)
+        }
+        """
     }
 
     /// Removes the least recently used plugin targets beyond `keepTargets`
@@ -191,9 +253,14 @@ public struct PluginBuilder: Sendable {
         // On macOS each helper carries an Info.plist in __TEXT,__info_plist:
         // the App Sandbox refuses to start a bare executable whose signature
         // has no bundle identifier. `sign` writes the plugin's id into it.
-        let linker = infoPlist.map { plist in
-            ", linkerSettings: [.unsafeFlags([\"-Xlinker\", \"-sectcreate\", \"-Xlinker\", \"__TEXT\", \"-Xlinker\", \"__info_plist\", \"-Xlinker\", \"\(escape(plist.path))\"], .when(platforms: [.macOS]))]"
-        } ?? ""
+        // On Linux `--export-dynamic` exposes `@_cdecl("stackbar_plugin_resources")`
+        // to `dlsym` inside `PluginResources`.
+        var linkerItems: [String] = []
+        if let plist = infoPlist {
+            linkerItems.append(".unsafeFlags([\"-Xlinker\", \"-sectcreate\", \"-Xlinker\", \"__TEXT\", \"-Xlinker\", \"__info_plist\", \"-Xlinker\", \"\(escape(plist.path))\"], .when(platforms: [.macOS]))")
+        }
+        linkerItems.append(".unsafeFlags([\"-Xlinker\", \"--export-dynamic\"], .when(platforms: [.linux]))")
+        let linker = ", linkerSettings: [\(linkerItems.joined(separator: ", "))]"
         // SwiftPM names a path dependency after its folder, whatever the
         // package calls itself.
         let identity = stackbarPackage.standardizedFileURL.lastPathComponent.lowercased()

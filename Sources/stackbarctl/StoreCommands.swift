@@ -53,8 +53,9 @@ func prebuiltHelper(_ rest: [String]) {
                 var source = URL(fileURLWithPath: input)
                 if source.pathExtension == PluginBundle.fileExtension {
                     let bundle = try PluginBundle.decode(Data(contentsOf: source))
-                    source = scratch.appendingPathComponent(PluginBuilder.sanitizedName(bundle.manifest.id) + ".swift")
-                    try Data(bundle.source.utf8).write(to: source)
+                    let base = PluginBuilder.sanitizedName(bundle.manifest.id)
+                    source = scratch.appendingPathComponent(bundle.isFolder ? base : base + ".swift", isDirectory: bundle.isFolder)
+                    try bundle.write(to: source)
                 }
                 let (binary, record) = try builder.buildHelper(source: source)
                 let file = directory.appendingPathComponent(PrebuiltHelpers.exactName(sourceDigest: record.sourceDigest, stackbarKit: record.stackbarKit))
@@ -88,17 +89,17 @@ func keygen(_ rest: [String]) {
     }
 }
 
-/// `sign`: a plugin's source and manifest as a signed bundle.
+/// `sign`: a plugin's source (`.swift` file or plugin folder) and manifest as a signed bundle.
 @MainActor
 func sign(_ rest: [String]) {
     guard let path = rest.first, let publisher = flag("--publisher", in: rest) else { fail(usage) }
     let keyFile = flag("--key", in: rest) ?? StackbarPaths.dataDirectory.appendingPathComponent("publisher.key").path
     do {
         let key = try privateKey(in: keyFile)
-        let source = try String(contentsOfFile: path, encoding: .utf8)
+        let sourceURL = URL(fileURLWithPath: path)
         let manifest = try PluginProcess.readManifest(executable: helper(for: path))
         try PluginIndex.checkPublishable(manifest)
-        let bundle = try Signing.bundle(source: source, manifest: manifest, publisherName: publisher, privateKey: key)
+        let bundle = try Signing.bundle(from: sourceURL, manifest: manifest, publisherName: publisher, privateKey: key)
         let out = URL(fileURLWithPath: flag("-o", in: rest) ?? (PluginBuilder.sanitizedName(manifest.id) + "." + PluginBundle.fileExtension))
         try bundle.encoded().write(to: out)
         print(out.path)

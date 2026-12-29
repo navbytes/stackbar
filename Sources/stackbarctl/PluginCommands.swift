@@ -4,16 +4,26 @@ import StackbarProtocol
 
 // The commands that take a plugin and say something about it.
 
-/// `new`: a starter plugin file.
+/// `new`: a starter plugin file or folder (`--folder` or a path without `.swift`).
 @MainActor
 func newPlugin(_ rest: [String]) {
     guard let path = rest.first else { fail(usage) }
     let url = URL(fileURLWithPath: path)
-    let name = flag("--name", in: rest) ?? url.deletingPathExtension().lastPathComponent
+    let isFolder = rest.contains("--folder") || path.hasSuffix("/") || url.pathExtension.isEmpty
+    let name = flag("--name", in: rest) ?? (isFolder ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent)
     if FileManager.default.fileExists(atPath: url.path) { fail("\(path) already exists") }
     do {
-        try PluginTemplate.source(name: name, id: flag("--id", in: rest)).write(to: url, atomically: true, encoding: .utf8)
-        print(url.path)
+        let source = PluginTemplate.source(name: name, id: flag("--id", in: rest))
+        if isFolder {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            let entry = url.appendingPathComponent(PluginSource.entryFileName)
+            try source.write(to: entry, atomically: true, encoding: .utf8)
+            print(url.path)
+        } else {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try source.write(to: url, atomically: true, encoding: .utf8)
+            print(url.path)
+        }
     } catch {
         fail("\(error)")
     }
@@ -24,6 +34,17 @@ func newPlugin(_ rest: [String]) {
 func build(_ rest: [String]) {
     guard let path = rest.first else { fail(usage) }
     print(helper(for: path).path)
+}
+
+/// `digest`: canonical source digest of a single-file or folder plugin.
+@MainActor
+func digest(_ rest: [String]) {
+    guard let path = rest.first else { fail(usage) }
+    do {
+        print(try PluginSource.load(URL(fileURLWithPath: path)).sourceDigest)
+    } catch {
+        fail("\(error)")
+    }
 }
 
 /// `manifest`: what the plugin declares, and what is wrong with it.

@@ -260,7 +260,16 @@ final class AppModel {
         try bundle.verify()
         let helper = try await prebuiltHelper(for: bundle, indexURL: update.indexURL)
         let file = try installation.install(bundle, helper: helper)
-        if let controller = controller(for: update.entry.id) { controller.reload() } else { add(file) }
+        if let controller = controller(for: update.entry.id) {
+            if controller.source.standardizedFileURL == file.standardizedFileURL {
+                controller.reload()
+            } else {
+                await remove(controller)
+                add(file)
+            }
+        } else {
+            add(file)
+        }
         pendingUpdates.removeAll { $0.entry.id == update.entry.id }
         refreshInstalled()
     }
@@ -448,15 +457,14 @@ final class AppModel {
         }
     }
 
-    /// `--plugin <path>` arguments, then every `.swift` file in the plugins folder.
+    /// `--plugin <path>` arguments, then every `.swift` file and plugin folder in the plugins folder.
     static func discover() -> [URL] {
         var sources: [URL] = []
         let arguments = CommandLine.arguments
         for (index, argument) in arguments.enumerated() where argument == "--plugin" && index + 1 < arguments.count {
             sources.append(URL(fileURLWithPath: arguments[index + 1]))
         }
-        let files = (try? FileManager.default.contentsOfDirectory(at: StackbarPaths.pluginsDirectory, includingPropertiesForKeys: nil)) ?? []
-        sources += files.filter { $0.pathExtension == "swift" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        sources += PluginSource.discover(in: StackbarPaths.pluginsDirectory)
         return sources
     }
 

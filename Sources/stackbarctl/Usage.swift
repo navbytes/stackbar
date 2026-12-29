@@ -1,11 +1,12 @@
 /// What `stackbarctl` prints for a command it doesn't know or can't read.
 let usage = """
 usage:
-  stackbarctl new <plugin.swift> [--name "Display Name"] [--id dev.example.x]
-  stackbarctl build <plugin.swift>
-  stackbarctl manifest <plugin.swift | helper> [--json]
+  stackbarctl new <plugin.swift | plugin-dir> [--folder] [--name "Display Name"] [--id dev.example.x]
+  stackbarctl build <plugin.swift | plugin-dir>
+  stackbarctl digest <plugin.swift | plugin-dir>
+  stackbarctl manifest <plugin.swift | plugin-dir | helper> [--json]
                                     --json prints {manifest, problems, publishingProblems}
-  stackbarctl render <plugin.swift | helper> [--surface menuBar|panel|window|widget]
+  stackbarctl render <plugin.swift | plugin-dir | helper> [--surface menuBar|panel|window|widget]
                   [--event <action-id>[=value]]... [--tool name[:json]] [--copy <text>]...
                   [--json] [--png <dir> [--dark]] [--verbose] [--preview <name>]
                   [--command <id> [--query <text>] [--arg name=value]...]
@@ -40,12 +41,12 @@ usage:
                                     merges a settings file into the app's setup (quit Stackbar
                                     first); --replace puts the file's copies in place instead
   stackbarctl helper kit               the StackbarKit digest and protocol plugins build against here
-  stackbarctl helper build <plugin.swift> --key <file> -o <binary> [--url <url>] [--cache <dir>]
+  stackbarctl helper build <plugin.swift | plugin-dir> --key <file> -o <binary> [--url <url>] [--cache <dir>]
                                     builds a helper to publish and prints its signed record (macOS)
-  stackbarctl helper prebuild <dir> <plugin.swift | bundle.stackbarplugin>... [--cache <dir>]
+  stackbarctl helper prebuild <dir> <plugin.swift | plugin-dir | bundle.stackbarplugin>... [--cache <dir>]
                                     builds helpers into <dir> under the names the app looks for
   stackbarctl keygen [--key <file>]                   an Ed25519 publisher key (macOS)
-  stackbarctl sign <plugin.swift> --publisher <name> [--key <file>] [-o <out.stackbarplugin>]
+  stackbarctl sign <plugin.swift | plugin-dir> --publisher <name> [--key <file>] [-o <out.stackbarplugin>]
   stackbarctl verify <bundle.stackbarplugin>
   stackbarctl install <bundle.stackbarplugin | https://…> | --index <url> <plugin-id>
   stackbarctl index build <dir> [--name <name>] [--homepage <url>] [--revoked <file.json>] [--key <file>]
@@ -68,8 +69,8 @@ usage:
   stackbarctl doctor                   checks the toolchain, StackbarKit and data directories
   stackbarctl version
 
-A .swift path is built first (cached by content); anything else is run as an
-already-built helper. On macOS, render, commands, run, mcp, agent and soak run
+A .swift path or plugin folder (containing Plugin.swift) is built first (cached
+by content); anything else is run as an already-built helper. On macOS, render, commands, run, mcp, agent and soak run
 plugins in the App Sandbox their manifest allows, as the app does; --no-sandbox
 runs them unsigned. Plugins' saved values go to a scratch folder
 (stackbarctl/Storage in Stackbar's cache), never the app's own; --real-storage

@@ -30,13 +30,13 @@ public final class AuthoringTools: MCPToolProvider, @unchecked Sendable {
     }
 
     public func tools() async -> [MCPTool] {
-        let path = MCPTool.property("string", "Path to the plugin's .swift file")
+        let path = MCPTool.property("string", "Path to the plugin's .swift file or plugin folder (containing Plugin.swift)")
         let surface = MCPTool.property("string", "Which surface", enumValues: Surface.allCases.map(\.rawValue))
         var formats = ["text", "json"]
         if png != nil { formats.append("png") }
         return [
             MCPTool(name: "stackbar_docs", description: "The Stackbar plugin authoring reference: plugin shape, every view, host services and capabilities. Read it before writing a plugin."),
-            MCPTool(name: "stackbar_new", description: "Create a new plugin file from the template. Fails if the file exists.", properties: [
+            MCPTool(name: "stackbar_new", description: "Create a new plugin from the template. Pass a .swift file path for a single-file plugin, or a folder path to create a folder plugin with Plugin.swift. Fails if the target exists.", properties: [
                 "path": path, "name": MCPTool.property("string", "Display name, e.g. \"PR Cockpit\""), "id": MCPTool.property("string", "Reverse-DNS id (optional)"),
             ], required: ["path", "name"]),
             MCPTool(name: "stackbar_build", description: "Compile a plugin. Returns compiler diagnostics (file:line:col: error: ...) or the manifest summary.", properties: ["path": path], required: ["path"]),
@@ -169,15 +169,25 @@ public final class AuthoringTools: MCPToolProvider, @unchecked Sendable {
     }
 
     private func create(_ url: URL, name: String, id: String?) throws -> MCPToolResult {
-        guard url.pathExtension == "swift" else { return .text("the path must end in .swift", isError: true) }
         guard !FileManager.default.fileExists(atPath: url.path) else { return .text("\(url.path) already exists", isError: true) }
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try PluginTemplate.source(name: name, id: id).write(to: url, atomically: true, encoding: .utf8)
-        return .text("Created \(url.path). Edit it, then call stackbar_build.")
+        if url.pathExtension == "swift" {
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try PluginTemplate.source(name: name, id: id).write(to: url, atomically: true, encoding: .utf8)
+            return .text("Created \(url.path). Edit it, then call stackbar_build.")
+        }
+        guard url.pathExtension.isEmpty else {
+            return .text("pass a .swift file path or a folder path with no extension", isError: true)
+        }
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let entry = url.appendingPathComponent(PluginSource.entryFileName)
+        try PluginTemplate.source(name: name, id: id).write(to: entry, atomically: true, encoding: .utf8)
+        return .text("Created folder plugin at \(url.path) (entry: \(entry.lastPathComponent)). Add more .swift files or a Resources/ folder, then call stackbar_build with \(url.path).")
     }
 
     private func build(_ url: URL) async throws -> MCPToolResult {
-        guard url.pathExtension == "swift" else { return .text("the path must end in .swift", isError: true) }
+        guard PluginSource.isPluginSource(url) else {
+            return .text("the path must be a .swift file or a plugin folder containing \(PluginSource.entryFileName)", isError: true)
+        }
         let loader = loader
         let output = try await PluginLoader.inBackground { try loader.helper(for: url) }
         let manifest = try PluginProcess.readManifest(executable: output.binary)

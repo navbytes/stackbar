@@ -845,7 +845,7 @@ struct PluginPage: View {
                             GridRow { Text("Id").foregroundStyle(.secondary); Text(manifest.id) }
                             GridRow { Text("Version").foregroundStyle(.secondary); Text(manifest.version) }
                         }
-                        GridRow { Text("File").foregroundStyle(.secondary); Text(controller.source.path).truncationMode(.middle) }
+                        GridRow { Text(PluginSource.isDirectory(controller.source) ? "Folder" : "File").foregroundStyle(.secondary); Text(controller.source.path).truncationMode(.middle) }
                     }
                     .font(.callout)
                     .textSelection(.enabled)

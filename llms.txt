@@ -1,9 +1,30 @@
 # Stackbar plugin authoring
 
-A Stackbar plugin is one Swift file that imports StackbarKit. Stackbar builds it, runs
-it in its own process, and draws what it declares natively in the macOS menu
-bar, a panel, a window, a widget and its own page in Settings. Agents can
-call its tools.
+A Stackbar plugin is either a single Swift file or a plugin folder (containing
+`Plugin.swift`, sibling/nested `.swift` files, and an optional `Resources/`
+folder) that imports StackbarKit. Stackbar builds it, runs it in its own
+process, and draws what it declares natively in the macOS menu bar, a panel, a
+window, a widget and its own page in Settings. Agents can call its tools.
+
+## Folder plugins & Resources
+
+Start with one `.swift` file for small utilities, or use a folder when a plugin
+grows into a multi-view app:
+
+```text
+MyApp/
+  Plugin.swift          # entry point with `@main` and `static let manifest`
+  API.swift             # any additional .swift files (subfolders allowed)
+  Views/BoardView.swift
+  Resources/            # optional read-only data/assets (1 MiB/file, 4 MiB total)
+    presets.json
+```
+
+- Do not name any file `main.swift` (Swift forbids combining `main.swift` with `@main`).
+- Read bundled files from `Resources/` with `Stackbar.resource("presets.json")`,
+  `Stackbar.resourceText("prompt.txt")`, `try Stackbar.resourceJSON(MyType.self, from: "presets.json")`,
+  and `Stackbar.resourcePaths`. Resources are embedded into the compiled helper,
+  so no extra capabilities or filesystem access are needed.
 
 ## Shape
 
