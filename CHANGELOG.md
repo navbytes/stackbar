@@ -3,6 +3,14 @@
 Each release's section is its release notes on GitHub and in the update
 window. Write for people who use Stackbar, not for the code.
 
+## 0.92.1
+
+### Added
+- **Canonical plugin README command in `stackbarctl`.** Added `stackbarctl readme <README.md>` so plugin stores and the website share one parser for plugin descriptions, facts, highlights, FAQs, and release notes.
+
+### Improved
+- **Cleaner SwiftUI rendering and concurrency.** Replaced closure-typed SwiftUI environment keys with value-typed loaders to avoid unnecessary view redraws, removed global app singletons and Keychain reads during Settings rendering, and adopted Swift 6 `Synchronization.Mutex` across core host stores.
+
 ## 0.92.0
 
 ### Added
