@@ -169,8 +169,8 @@ final class CommandCenter {
     private func hotKeyPressed(_ key: CommandKey) {
         guard let entry = registry.entry(key) else { return }
         // Pressed again while its view is open: close it, like a panel.
-        if let palette = AppDelegate.shared?.palette, palette.isShowing(key) {
-            palette.hide()
+        if model?.router.isPaletteShowing(key) == true {
+            model?.router.hidePalette()
             return
         }
         start(entry, source: .hotkey)
@@ -198,11 +198,11 @@ final class CommandCenter {
             HUD.shared.show(message, isError: true)
         case .run where model?.controller(for: entry.pluginID)?.isWaitingForApproval == true:
             // The palette asks for the approval, then runs it.
-            AppDelegate.shared?.palette.open(entry, plan: plan, source: source, context: context)
+            model?.router.openInPalette(entry, plan, source, context)
         case .run(let arguments):
             Task { await run(entry.key, arguments: arguments, source: source, context: context) }
         case .ask, .openView:
-            AppDelegate.shared?.palette.open(entry, plan: plan, source: source, context: context)
+            model?.router.openInPalette(entry, plan, source, context)
         }
     }
 

@@ -80,11 +80,10 @@ public enum PluginStore {
     }
 
     /// The official index (when its key is known) followed by the user's own,
-    /// unless the build's distribution turns those off. `secret` reads a
-    /// store's token by name; each source with one is registered with
-    /// `StoreAuth`, so its index, bundles and helpers are fetched with it.
-    public static func sources(userURLs: [String], secret: (String) -> String? = { _ in nil },
-                               distribution: Distribution = .current) -> [Source] {
+    /// unless the build's distribution turns those off, along with the scoped
+    /// `StoreAuth` resolved from `secret` for any source carrying `#auth=`.
+    public static func resolveSources(userURLs: [String], secret: (String) -> String? = { _ in nil },
+                                      distribution: Distribution = .current) -> (sources: [Source], auth: StoreAuth) {
         var result: [Source] = []
         var tokens: [URL: String] = [:]
         let store = distribution.store
@@ -97,22 +96,28 @@ public enum PluginStore {
             if let name = source.authSecret, let token = secret(name), !token.isEmpty { tokens[source.url] = token }
             result.append(source)
         }
-        StoreAuth.shared.set(tokens)
-        return result
+        return (result, StoreAuth(tokens))
+    }
+
+    /// The official index (when its key is known) followed by the user's own,
+    /// unless the build's distribution turns those off. Pure: resolves no
+    /// secrets and mutates no shared state.
+    public static func sources(userURLs: [String], distribution: Distribution = .current) -> [Source] {
+        resolveSources(userURLs: userURLs, distribution: distribution).sources
     }
 
     /// Fetches every source; a source that fails is reported, not fatal.
     /// With `site`, also each store's `site.json` (renders and READMEs), which
     /// only the store's pages need, not the background update check.
-    public static func load(_ sources: [Source], site: Bool = false) async -> (catalogs: [Catalog], problems: [String]) {
+    public static func load(_ sources: [Source], site: Bool = false, auth: StoreAuth? = nil) async -> (catalogs: [Catalog], problems: [String]) {
         // All sources at once, so one slow host costs its own timeout and
         // not the sum of everyone's. Results keep the order of `sources`.
         let results = await withTaskGroup(of: (Int, Result<Catalog, Error>).self) { group in
             for (position, source) in sources.enumerated() {
                 group.addTask {
                     do {
-                        let index = try await PluginIndex.fetch(source.url, publicKey: source.publicKey)
-                        return (position, .success(Catalog(source: source, index: index, site: site ? await StoreSite.fetch(beside: source.url) : nil)))
+                        let index = try await PluginIndex.fetch(source.url, publicKey: source.publicKey, auth: auth)
+                        return (position, .success(Catalog(source: source, index: index, site: site ? await StoreSite.fetch(beside: source.url, auth: auth) : nil)))
                     } catch {
                         return (position, .failure(error))
                     }

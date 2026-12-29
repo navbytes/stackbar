@@ -1,11 +1,28 @@
 import Foundation
 import StackbarProtocol
 
+/// Secondary port for host-level diagnostic logging.
+public protocol HostLogger: Sendable {
+    func write(_ level: LogLevel, _ message: String, plugin: String?, now: Date)
+}
+
+public extension HostLogger {
+    func write(_ level: LogLevel, _ message: String, plugin: String? = nil) {
+        write(level, message, plugin: plugin, now: Date())
+    }
+}
+
+/// Discards all log entries (for tests or silent runs).
+public struct NullHostLogger: HostLogger {
+    public init() {}
+    public func write(_ level: LogLevel, _ message: String, plugin: String?, now: Date) {}
+}
+
 /// The host's own log file: one line per entry, timestamped, tagged with the
 /// plugin it came from. It rolls over to `<name>.1` at `maxBytes`, so it never
 /// grows past about twice that. Writes are serialized and never throw: a log
 /// that cannot be written must not take the host down.
-public final class HostLog: @unchecked Sendable {
+public final class HostLog: HostLogger, @unchecked Sendable {
     public let file: URL
     public let maxBytes: Int
     private let lock = NSLock()

@@ -94,9 +94,9 @@ public struct HelperIndex: Codable, Equatable, Sendable {
 
     /// The store's helpers, or nil when it publishes none or the file
     /// can't be read: a store without helpers is not an error.
-    public static func fetch(beside indexURL: URL) async -> (index: HelperIndex, url: URL)? {
+    public static func fetch(beside indexURL: URL, auth: StoreAuth? = nil) async -> (index: HelperIndex, url: URL)? {
         let url = url(beside: indexURL)
-        guard let data = try? await PluginIndex.download(url),
+        guard let data = try? await PluginIndex.download(url, auth: auth),
               let index = try? JSONDecoder().decode(HelperIndex.self, from: data),
               index.format <= currentFormat else { return nil }
         return (index, url)
@@ -118,14 +118,18 @@ public struct HelperIndex: Codable, Equatable, Sendable {
 /// store that publishes none is asked once, not once per plugin).
 public final class HelperIndexCache: @unchecked Sendable {
     private let lock = NSLock()
+    private let auth: StoreAuth?
     private var fetches: [URL: Task<(index: HelperIndex, url: URL)?, Never>] = [:]
 
-    public init() {}
+    public init(auth: StoreAuth? = nil) {
+        self.auth = auth
+    }
 
     public func fetch(beside indexURL: URL) async -> (index: HelperIndex, url: URL)? {
+        let auth = self.auth
         let task = lock.withLock { () -> Task<(index: HelperIndex, url: URL)?, Never> in
             if let running = fetches[indexURL] { return running }
-            let created = Task { await HelperIndex.fetch(beside: indexURL) }
+            let created = Task { await HelperIndex.fetch(beside: indexURL, auth: auth) }
             fetches[indexURL] = created
             return created
         }
@@ -173,10 +177,10 @@ public enum PrebuiltHelpers {
 
     /// Downloads and verifies the helper `index` lists for a source.
     /// `publicKey` is the key that signed the source's bundle.
-    public static func download(_ record: HelperRecord, exact: Bool, from indexURL: URL, publicKey: String) async throws -> Download {
+    public static func download(_ record: HelperRecord, exact: Bool, from indexURL: URL, publicKey: String, auth: StoreAuth? = nil) async throws -> Download {
         try record.verify(publicKey: publicKey)
         guard let url = URL(string: record.url, relativeTo: indexURL)?.absoluteURL else { throw PluginIndex.IndexError.badURL(record.url) }
-        let data = try await PluginIndex.download(url, limit: maximumSize)
+        let data = try await PluginIndex.download(url, limit: maximumSize, auth: auth)
         guard SHA256.hex(data) == record.sha256.lowercased() else { throw HelperError.digestMismatch(record.id) }
         return Download(record: record, binary: data, exact: exact)
     }
@@ -186,12 +190,12 @@ public enum PrebuiltHelpers {
     ///
     /// With `cache`, a store's `helpers.json` is downloaded once for all the
     /// plugins a pass looks at instead of once for each.
-    public static func fetch(id: String, sourceDigest: String, publicKey: String, indexURL: URL, stackbarKit: String, protocolVersion: Int = StackbarProtocolVersion.current, compatible: Bool, cache: HelperIndexCache? = nil) async throws -> Download? {
+    public static func fetch(id: String, sourceDigest: String, publicKey: String, indexURL: URL, stackbarKit: String, protocolVersion: Int = StackbarProtocolVersion.current, compatible: Bool, cache: HelperIndexCache? = nil, auth: StoreAuth? = nil) async throws -> Download? {
         let found: (index: HelperIndex, url: URL)?
-        if let cache { found = await cache.fetch(beside: indexURL) } else { found = await HelperIndex.fetch(beside: indexURL) }
+        if let cache { found = await cache.fetch(beside: indexURL) } else { found = await HelperIndex.fetch(beside: indexURL, auth: auth) }
         guard let (index, url) = found,
               let (record, exact) = index.match(id: id, sourceDigest: sourceDigest, stackbarKit: stackbarKit, protocolVersion: protocolVersion, compatible: compatible) else { return nil }
-        return try await download(record, exact: exact, from: url, publicKey: publicKey)
+        return try await download(record, exact: exact, from: url, publicKey: publicKey, auth: auth)
     }
 
     /// Writes a verified helper into `directory`, named for what it runs on
@@ -268,11 +272,11 @@ extension PrebuiltHelpers {
     /// Throws when, without a toolchain, the plugin could not run: there is
     /// no usable helper, so installing it would only break it. An update then
     /// waits until the store has built one.
-    public static func prepare(_ bundle: PluginBundle, indexURL: URL, builder: PluginBuilder, toolchain: Bool) async throws -> Download? {
+    public static func prepare(_ bundle: PluginBundle, indexURL: URL, builder: PluginBuilder, toolchain: Bool, auth: StoreAuth? = nil) async throws -> Download? {
         if builder.hasPrebuilt(sourceDigest: bundle.sourceDigest, compatible: !toolchain) { return nil }
         do {
             if let download = try await fetch(id: bundle.manifest.id, sourceDigest: bundle.sourceDigest, publicKey: bundle.publisher.publicKey,
-                                               indexURL: indexURL, stackbarKit: builder.stackbarKit, compatible: !toolchain) {
+                                               indexURL: indexURL, stackbarKit: builder.stackbarKit, compatible: !toolchain, auth: auth) {
                 return download
             }
         } catch {
@@ -304,9 +308,10 @@ extension PrebuiltHelpers {
     /// plugin is pinned to. Returns the ids that got one, and tells `saved`
     /// about each as it lands.
     public static func refresh(installed: [PluginInstaller.Installed], catalogs: [PluginStore.Catalog], publishers: PublisherStore, builder: PluginBuilder, toolchain: Bool,
+                               auth: StoreAuth? = nil,
                                saved: @Sendable (PluginInstaller.Installed) async -> Void = { _ in }) async -> [String] {
         let stackbarKit = builder.stackbarKit
-        let cache = HelperIndexCache()
+        let cache = HelperIndexCache(auth: auth)
         var refreshed: [String] = []
         for record in installed {
             guard let snapshot = try? PluginSource.load(URL(fileURLWithPath: record.file)),
@@ -319,7 +324,7 @@ extension PrebuiltHelpers {
             // download.
             let compatible = !toolchain && !builder.hasPrebuilt(sourceDigest: digest, compatible: true)
             guard let download = try? await fetch(id: record.id, sourceDigest: digest, publicKey: publicKey, indexURL: catalog.source.url,
-                                                  stackbarKit: stackbarKit, compatible: compatible, cache: cache),
+                                                  stackbarKit: stackbarKit, compatible: compatible, cache: cache, auth: auth),
                   (try? save(download, in: builder.downloadedHelpers, stackbarKit: stackbarKit)) != nil else { continue }
             refreshed.append(record.id)
             await saved(record)

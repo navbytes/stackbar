@@ -23,17 +23,17 @@ public actor StorageStore {
     private var sizes: [String: Int] = [:]
     private nonisolated let writer: Writer
 
-    public init(directory: URL, quotaBytes: Int = StorageStore.defaultQuotaBytes, writeDelay: Double = 0) {
-        self.init(directory: directory, quotaBytes: quotaBytes, writeDelay: writeDelay, retryDelay: 1)
+    public init(directory: URL, quotaBytes: Int = StorageStore.defaultQuotaBytes, writeDelay: Double = 0, log: any HostLogger = HostLog.shared) {
+        self.init(directory: directory, quotaBytes: quotaBytes, writeDelay: writeDelay, retryDelay: 1, log: log)
     }
 
     /// `retryDelay` is the first wait before a failed delayed write is tried
     /// again; it doubles on each failure up to 30 seconds.
-    init(directory: URL, quotaBytes: Int, writeDelay: Double, retryDelay: Double) {
+    init(directory: URL, quotaBytes: Int, writeDelay: Double, retryDelay: Double, log: any HostLogger = HostLog.shared) {
         self.directory = directory
         self.quotaBytes = quotaBytes
         self.writeDelay = max(0, writeDelay)
-        self.writer = Writer(directory: directory, retryDelay: retryDelay)
+        self.writer = Writer(directory: directory, retryDelay: retryDelay, log: log)
     }
 
     public func snapshot(for pluginID: String) -> [String: String] {
@@ -116,11 +116,13 @@ public actor StorageStore {
         private var paused = false
         private var failures: [String: Int] = [:]
         private let retryDelay: Double
+        private let log: any HostLogger
         private let queue = DispatchQueue(label: "stackbar.storage", qos: .utility)
 
-        init(directory: URL, retryDelay: Double = 1) {
+        init(directory: URL, retryDelay: Double = 1, log: any HostLogger = HostLog.shared) {
             self.directory = directory
             self.retryDelay = retryDelay
+            self.log = log
         }
 
         /// Remembers the latest values; true when nothing was waiting yet
@@ -151,7 +153,7 @@ public actor StorageStore {
                     try writeLocked(values, for: pluginID)
                     state.withLock { _ = failures.removeValue(forKey: pluginID) }
                 } catch {
-                    HostLog.shared.write(.error, "could not save stored values: \(error)", plugin: pluginID)
+                    log.write(.error, "could not save stored values: \(error)", plugin: pluginID)
                     // Kept unless a newer set is already waiting (that one has
                     // its own write scheduled), and tried again after a growing
                     // wait, so a later set that finds it pending isn't left
@@ -199,7 +201,7 @@ public actor StorageStore {
                 // save, so what it held can still be recovered by hand.
                 let aside = url.appendingPathExtension("corrupt-\(Int(Date().timeIntervalSince1970))")
                 try? FileManager.default.moveItem(at: url, to: aside)
-                HostLog.shared.write(.error, "stored values in \(url.lastPathComponent) were unreadable; moved to \(aside.lastPathComponent)", plugin: pluginID)
+                log.write(.error, "stored values in \(url.lastPathComponent) were unreadable; moved to \(aside.lastPathComponent)", plugin: pluginID)
                 return [:]
             }
             return [:]

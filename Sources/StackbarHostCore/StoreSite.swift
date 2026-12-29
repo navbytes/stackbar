@@ -125,8 +125,8 @@ public struct StoreSite: Codable, Equatable, Sendable {
     }
 
     /// The store's `site.json`, or nil when it has none or it can't be read.
-    public static func fetch(beside indexURL: URL) async -> StoreSite? {
-        guard let data = try? await PluginIndex.download(url(beside: indexURL)) else { return nil }
+    public static func fetch(beside indexURL: URL, auth: StoreAuth? = nil) async -> StoreSite? {
+        guard let data = try? await PluginIndex.download(url(beside: indexURL), auth: auth) else { return nil }
         return (try? decode(data)) ?? nil
     }
 }

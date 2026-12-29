@@ -29,14 +29,23 @@ public struct CommandResolver: Sendable {
         }
     }
 
-    /// Where commands are looked for, in order. The added folders come last,
-    /// so they add programs without changing which one a name already runs
-    /// (and so what a plugin was approved to run).
-    public static var searchPath: [String] {
-        builtInSearchPath + extraFolders(UserDefaults.standard.string(forKey: extraFoldersKey))
+    /// Where commands are looked for, in order, reading extra folders from
+    /// `defaults`. The added folders come last, so they add programs without
+    /// changing which one a name already runs (and so what a plugin was
+    /// approved to run).
+    public static func searchPath(defaults: UserDefaults) -> [String] {
+        builtInSearchPath + extraFolders(defaults.string(forKey: extraFoldersKey))
     }
 
-    public static var standard: CommandResolver { CommandResolver() }
+    public static var searchPath: [String] {
+        searchPath(defaults: .standard)
+    }
+
+    public static func standard(defaults: UserDefaults) -> CommandResolver {
+        CommandResolver(directories: searchPath(defaults: defaults))
+    }
+
+    public static var standard: CommandResolver { standard(defaults: .standard) }
 
     /// Programs that run whatever they are given, flagged on the install
     /// sheet as able to run any program.
