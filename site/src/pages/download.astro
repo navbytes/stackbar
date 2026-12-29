@@ -46,7 +46,11 @@ const installers = [
           </div>
           <p class="fine">Both install Stackbar.app into /Applications and put <code>stackbarctl</code> on your PATH. Store plugins come prebuilt, so you don't need Xcode. To write your own plugins, install Xcode or the Command Line Tools (<code>xcode-select --install</code>).</p>
           <Button href={download.browser_download_url} variant="ghost" size="l"><Glyph name="download" /> Download the app ({Math.round(download.size / 1e6)} MB)</Button>
-          <a class="notes" href={release!.html_url}>Release notes</a>
+          <div class="meta-links">
+            <a class="notes" href={release!.html_url}>Release notes</a>
+            <span aria-hidden="true">·</span>
+            <a class="notes" href={`${repo}/discussions/245`}>0.9 Beta feedback</a>
+          </div>
         </>
       ) : (
         <>
@@ -86,6 +90,7 @@ const installers = [
   @keyframes float { to { transform: translateY(-10px) rotate(-2deg); } }
   h1 { font-size: var(--step-5); font-weight: 800; letter-spacing: -0.04em; }
   .ctas { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+  .meta-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; color: var(--ink-2); }
   .notes { color: var(--ink-2); }
   .installers { display: grid; gap: 12px; width: min(100%, 620px); text-align: left; }
   .cmd { border-radius: var(--radius-m); background: #0D0F18; color: var(--stage-ink); overflow: hidden; border: 1px solid #FFFFFF14; }

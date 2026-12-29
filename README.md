@@ -274,6 +274,8 @@ real app, WidgetKit extension, App Sandbox and upgrade path on `macos-26`.
 Manual pre-release verification checklists live in
 [`openspec/mac-checks.md`](openspec/mac-checks.md), and the 0.9 beta → 1.0
 plan lives in [`openspec/changes/launch-phase-4`](openspec/changes/launch-phase-4).
+Trying the 0.9 beta? Tell me what feels off or breaks in the
+[0.9 Beta Feedback thread](https://github.com/navbytes/stackbar/discussions/245).
 
 ## License
 
