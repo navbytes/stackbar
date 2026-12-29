@@ -63,27 +63,6 @@ public actor MCPServer {
         }
     }
 
-    /// Serves stdin/stdout until stdin closes.
-    public func serveStdio() async {
-        let input = FileHandle.standardInput
-        let output = FileHandle.standardOutput
-        let lines = AsyncStream<Data> { continuation in
-            Thread {
-                var buffer = LineBuffer()
-                while withAutoreleasePool({ () -> Bool in
-                    let chunk = input.availableData
-                    if chunk.isEmpty { return false }
-                    for line in buffer.append(chunk) { continuation.yield(line) }
-                    return true
-                }) {}
-                continuation.finish()
-            }.start()
-        }
-        for await line in lines {
-            if let reply = await handle(line: line) { output.write(reply) }
-        }
-    }
-
     private func encode(_ response: Response) -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
