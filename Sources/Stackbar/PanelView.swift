@@ -40,6 +40,7 @@ struct PanelView: View {
                 .environment(\.stackbarShownCount, controller.panelShownCount)
                 .environment(\.stackbarImageData, AppModel.previewImages(for: controller))
                 .environment(\.stackbarRemoteImage, controller.remoteImages)
+                .environment(\.stackbarTerminal, controller.terminalRenderer)
             }
             Divider()
             PanelFooter(controller: controller, model: model, windows: windows)

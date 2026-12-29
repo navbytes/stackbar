@@ -505,6 +505,19 @@ public enum Stackbar {
         try await ok(.openInTerminal(command: command, title: title))
     }
 
+    /// Writes `text` (UTF-8 text or control sequences such as `"\u{03}"` for
+    /// Ctrl+C) to a live embedded terminal session owned by this plugin.
+    /// Needs `.terminal`; at most 60 a minute. Stackbar 0.91.0.
+    public static func terminalSend(session: String, text: String) async throws {
+        try await ok(.terminalSend(session: session, text: text))
+    }
+
+    /// Terminates and removes an embedded terminal session owned by this
+    /// plugin (for example when closing a tab). Stackbar 0.91.0.
+    public static func terminalClose(session: String) async throws {
+        try await ok(.terminalClose(session: session))
+    }
+
     /// The text in a kept clipboard image (a `ClipboardItem.imageID`), read
     /// on the Mac with Vision. `languages` are BCP 47 codes to prefer
     /// (`["ja", "en"]`); nil lets Vision pick. Needs `.clipboard`.

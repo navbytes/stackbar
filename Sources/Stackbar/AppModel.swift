@@ -44,6 +44,8 @@ final class AppModel {
     }
 
     @ObservationIgnored let services: HostServices
+    /// Persistent PTY sessions for plugins that render `ViewNode.terminal`.
+    @ObservationIgnored let terminals = TerminalSessionManager()
     /// Stackbar's own updates (Sparkle, in the release build).
     @ObservationIgnored let updater = Updater()
     /// Commands: the registry, preferences, hotkeys and the runner.
@@ -140,6 +142,17 @@ final class AppModel {
                     Task { @MainActor in
                         guard let app = AppDelegate.shared, let controller = app.model.controller(for: pluginID) else { return }
                         app.windows.handle(request, for: controller)
+                    }
+                },
+                terminalSend: { pluginID, session, text in
+                    try await MainActor.run {
+                        guard let app = AppDelegate.shared else { throw SystemServiceError("Stackbar is not ready") }
+                        try app.model.terminals.send(pluginID: pluginID, session: session, text: text)
+                    }
+                },
+                terminalClose: { pluginID, session in
+                    Task { @MainActor in
+                        AppDelegate.shared?.model.terminals.close(pluginID: pluginID, session: session)
                     }
                 }
             ),
@@ -345,6 +358,7 @@ final class AppModel {
         watcher?.stop()
         agentServer?.stop()
         agentServer = nil
+        terminals.closeAll()
         services.storage.flushAll()
     }
 
@@ -358,6 +372,7 @@ final class AppModel {
     }
 
     func remove(_ controller: PluginController) async {
+        terminals.closeAll(pluginID: controller.pluginID)
         await controller.stop()
         controllers.removeAll { $0 === controller }
         palette.remove(pluginID: controller.pluginID)
@@ -410,6 +425,7 @@ final class AppModel {
     /// A plugin was turned off: take it out of the palette, commands,
     /// widgets and the menu bar until it is turned on again.
     func pluginTurnedOff(_ controller: PluginController) {
+        terminals.closeAll(pluginID: controller.pluginID)
         palette.remove(pluginID: controller.pluginID)
         commands.forget(pluginID: controller.pluginID)
         forgetWidget(controller.pluginID)

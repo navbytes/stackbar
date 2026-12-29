@@ -33,7 +33,7 @@ public enum SurfaceParity {
     public enum Kind: String, CaseIterable, Sendable {
         case text, label, stack, list, section, row, badge, button, toggle, progress, divider
         case labeled, chart, textField, picker, slider, link, empty, form
-        case styled, shape, image, timer, clock, spacer, tappable, grid, editor
+        case styled, shape, image, timer, clock, spacer, tappable, grid, editor, terminal
 
         public init(_ node: ViewNode) {
             switch node {
@@ -65,6 +65,7 @@ public enum SurfaceParity {
             case .tappable: self = .tappable
             case .grid: self = .grid
             case .editor: self = .editor
+            case .terminal: self = .terminal
             }
         }
     }
@@ -110,6 +111,7 @@ public enum SurfaceParity {
         case .tappable: return "Content as a plain button; click sends the action; with confirm the first press arms it"
         case .grid: return "Equal-width columns, filled left to right"
         case .editor: return "Multiline editor; sends the text after a pause and on leaving; Markdown styled and keyed when asked; fills a window"
+        case .terminal: return "Interactive PTY terminal (needs .terminal); sessions stay alive across close and tab switches; fills a window"
         }
     }
 
@@ -118,7 +120,7 @@ public enum SurfaceParity {
         case .list: return "List filtered by the plugin as the user types"
         case .row: return "Row; Return = first action, ⌘K = all, navigate pushes; with confirm Return arms, Esc forgets"
         case .text, .label, .stack, .section, .badge, .button, .toggle, .progress, .divider, .labeled, .chart, .textField, .picker, .slider, .link, .empty, .form,
-             .styled, .shape, .image, .timer, .clock, .spacer, .tappable, .grid, .editor:
+             .styled, .shape, .image, .timer, .clock, .spacer, .tappable, .grid, .editor, .terminal:
             return "As panel"
         }
     }
@@ -130,7 +132,7 @@ public enum SurfaceParity {
         case .stack: return "Children on one line; layered when depth"
         case .list, .section, .row, .grid: return "Hidden (panel only)"
         case .badge: return "Small capsule"
-        case .button, .toggle, .textField, .picker, .slider, .link, .form, .tappable, .editor: return "Hidden (click opens the panel)"
+        case .button, .toggle, .textField, .picker, .slider, .link, .form, .tappable, .editor, .terminal: return "Hidden (click opens the panel)"
         case .progress: return "12 pt ring, timed ones animate"
         case .divider, .shape, .spacer: return "Hidden"
         case .styled: return "Child; colors and decoration ignored so the bar stays legible"
@@ -151,6 +153,7 @@ public enum SurfaceParity {
         case .toggle: return "Switch look-alike; click flips it through the app"
         case .textField, .picker, .slider, .form: return "Drawn as a look-alike, not editable"
         case .editor: return "Its text, read-only"
+        case .terminal: return "Static preview, not interactive"
         case .tappable: return "Content as a button; click sends the action through the app; with confirm it opens the panel"
         case .link: return "Link (opens Stackbar's URL)"
         case .clock: return "The time, drawn ahead for each minute"
@@ -168,7 +171,7 @@ public enum SurfaceParity {
         // by declaring a command, and its panel opens from "Open <Plugin>".
         switch kind {
         case .row, .button, .toggle, .link, .tappable, .list, .section, .stack, .styled, .grid,
-             .text, .label, .badge, .progress, .divider, .labeled, .chart, .textField, .picker, .slider, .empty, .form, .shape, .image, .timer, .clock, .spacer, .editor:
+             .text, .label, .badge, .progress, .divider, .labeled, .chart, .textField, .picker, .slider, .empty, .form, .shape, .image, .timer, .clock, .spacer, .editor, .terminal:
             return "Not listed; declare a command"
         }
     }
@@ -202,6 +205,7 @@ public enum SurfaceParity {
         case .tappable: return "`(text) {id}`, then `[asks: …]` with confirm"
         case .grid: return "Lines, one per cell"
         case .editor: return "`Editor {id}` then the text, indented"
+        case .terminal: return "`Terminal <session>` with command or directory"
         }
     }
 

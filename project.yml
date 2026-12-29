@@ -28,6 +28,9 @@ packages:
   Sentry:
     url: https://github.com/getsentry/sentry-cocoa
     revision: 2f64c77f77514acd01780d1aac86ae75b7fccd04 # 9.31.0
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    revision: 2ac12e98beadedc67cd56e622285a38f369075b8 # v1.99.6
 targets:
   Stackbar:
     type: application
@@ -42,6 +45,7 @@ targets:
         product: StackbarUI
       - package: Sparkle
       - package: Sentry
+      - package: SwiftTerm
       - target: StackbarWidget
         embed: true
     info:

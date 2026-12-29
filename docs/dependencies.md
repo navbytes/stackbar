@@ -13,6 +13,7 @@ protocol and plugins depend on nothing outside this repository.
 |---|---|---|---|
 | Sparkle 2.10.1 | github.com/sparkle-project/Sparkle (linked from sparkle-project.org) | commit `ab7d712` in `project.yml` | binary target SHA-256 `4c2e48a3…022a` in its Package.swift, checked by SwiftPM |
 | Sentry 9.31.0 | github.com/getsentry/sentry-cocoa (linked from docs.sentry.io) | commit `2f64c77` in `project.yml` | binary target SHA-256 `86dde13e…3237` in its Package.swift, checked by SwiftPM |
+| SwiftTerm 1.99.6 | github.com/migueldeicaza/SwiftTerm (pure Swift VT100/xterm emulator, MIT) | commit `2ac12e9` in `project.yml` | pure Swift source, pinned by release tag commit |
 
 To bump one: open the project's own site and follow its link to the
 repository (don't search for it), take the commit the release tag points to

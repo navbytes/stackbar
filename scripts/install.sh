@@ -22,7 +22,7 @@ PROVISIONING=""
 xcodegen generate --quiet
 # shellcheck disable=SC2086
 xcodebuild -quiet -project Stackbar.xcodeproj -scheme Stackbar -configuration Release \
-    -destination 'platform=macOS' -derivedDataPath "$DERIVED" $PROVISIONING build
+    -destination 'platform=macOS' -derivedDataPath "$DERIVED" -skipPackagePluginValidation $PROVISIONING build
 APP="$DERIVED/Build/Products/Release/Stackbar.app"
 [ -d "$APP" ] || { echo "install: xcodebuild produced no $APP" >&2; exit 1; }
 

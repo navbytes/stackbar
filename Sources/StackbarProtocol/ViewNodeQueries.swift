@@ -20,7 +20,7 @@ extension ViewNode {
             return .tappable(transform(child), action: action, confirm: confirm)
         case .grid(let columns, let spacing, let children):
             return .grid(columns: columns, spacing: spacing, children: children.map(transform))
-        case .text, .label, .row, .badge, .button, .toggle, .progress, .divider, .labeled, .chart, .textField, .picker, .slider, .link, .empty, .form, .shape, .image, .timer, .clock, .spacer, .editor:
+        case .text, .label, .row, .badge, .button, .toggle, .progress, .divider, .labeled, .chart, .textField, .picker, .slider, .link, .empty, .form, .shape, .image, .timer, .clock, .spacer, .editor, .terminal:
             return self
         }
     }
@@ -52,7 +52,7 @@ extension ViewNode {
             return false
         case .stack, .styled:
             return children.allSatisfy(\.isBlankInMenuBar)
-        case .list, .section, .row, .button, .toggle, .divider, .textField, .picker, .slider, .link, .form, .shape, .spacer, .tappable, .grid, .editor:
+        case .list, .section, .row, .button, .toggle, .divider, .textField, .picker, .slider, .link, .form, .shape, .spacer, .tappable, .grid, .editor, .terminal:
             return true
         }
     }
@@ -71,6 +71,13 @@ extension ViewNode {
     public var containsEditor: Bool {
         if case .editor = self { return true }
         return children.contains(where: \.containsEditor)
+    }
+
+    /// Whether the tree holds an embedded terminal: a window then gives it
+    /// the full frame instead of scrolling the whole surface.
+    public var containsTerminal: Bool {
+        if case .terminal = self { return true }
+        return children.contains(where: \.containsTerminal)
     }
 
     /// Whether a form in the tree shows a problem with a field: a submitted
@@ -111,6 +118,13 @@ extension ViewNode {
             return [Affordance(title: form.submitTitle, kind: .input(form.action))]
         case .editor(let editor):
             return [Affordance(title: editor.placeholder ?? "Text", kind: .input(editor.action))]
+        case .terminal(let terminal):
+            var result: [Affordance] = []
+            if let onTitle = terminal.onTitle { result.append(Affordance(title: "Terminal title", kind: .input(onTitle))) }
+            if let onDirectory = terminal.onDirectory { result.append(Affordance(title: "Terminal directory", kind: .input(onDirectory))) }
+            if let onExit = terminal.onExit { result.append(Affordance(title: "Terminal exit", kind: .input(onExit))) }
+            if let onBell = terminal.onBell { result.append(Affordance(title: "Terminal bell", kind: .input(onBell))) }
+            return result
         case .link(let title, let url):
             return [Affordance(title: title, subtitle: url, symbol: "link", kind: .open(url))]
         case .tappable(let content, let action, let confirm):
@@ -264,7 +278,7 @@ public enum RowFilter {
             case .grid:
                 guard let rows = gridRows(child) else { return nil }
                 items += rows.map(Item.row)
-            case .text, .label, .stack, .list, .badge, .button, .toggle, .progress, .divider, .labeled, .chart, .textField, .picker, .slider, .link, .empty, .form, .styled, .shape, .image, .timer, .clock, .spacer, .tappable, .editor:
+            case .text, .label, .stack, .list, .badge, .button, .toggle, .progress, .divider, .labeled, .chart, .textField, .picker, .slider, .link, .empty, .form, .styled, .shape, .image, .timer, .clock, .spacer, .tappable, .editor, .terminal:
                 return nil
             }
         }

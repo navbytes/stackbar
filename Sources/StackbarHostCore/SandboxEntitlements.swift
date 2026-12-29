@@ -105,7 +105,7 @@ extension Capability {
         case .textExpansion: return "Replaces keywords it sets up as you type them, in any app (it never sees what you type)"
         case .menus: return "Reads the menus of the app you were in and chooses items from them"
         case .calendarWrite: return "Adds events to your calendars"
-        case .terminal: return "Opens your terminal app running a command it names, where you see it run"
+        case .terminal: return "Opens your terminal or embeds an interactive terminal where you see it run"
         case .screenText: return "Reads the text in a part of the screen you choose"
         case .sensors: return "Reads your Mac's temperatures and fan speeds"
         case .sshAgent: return "Uses your SSH keys through the SSH agent, for the commands it runs"
