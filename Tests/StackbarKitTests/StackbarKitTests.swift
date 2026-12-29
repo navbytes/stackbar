@@ -345,7 +345,7 @@ final class ConfirmKitTests: XCTestCase {
         XCTAssertEqual(nodes[0], .button(title: "Prune", role: .critical, action: "button/Prune", confirm: "remove 3 containers"))
         guard case .row(let row) = nodes[1] else { return XCTFail("a row") }
         XCTAssertEqual(row.actions.map(\.confirm), [nil, "stop web"])
-        guard case .tappable(_, _, let confirm) = nodes[2] else { return XCTFail("a tappable") }
+        guard case .tappable(_, _, let confirm, _) = nodes[2] else { return XCTFail("a tappable") }
         XCTAssertNil(confirm, "`.none` says no on purpose")
         XCTAssertEqual(Confirm("  "), .none)
         XCTAssertEqual(Confirm(String(repeating: "x", count: 200)).text?.count, Confirm.maxLength)

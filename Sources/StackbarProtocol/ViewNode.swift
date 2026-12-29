@@ -27,7 +27,9 @@ public indirect enum ViewNode: Codable, Equatable, Sendable {
     case badge(String, role: Role = .secondary)
     /// With `confirm` (protocol 25) the host holds the first press and asks
     /// for a second within `ActionConfirmer.window`: see `ActionRef.confirm`.
-    case button(title: String, symbol: String? = nil, role: Role = .primary, action: ActionID, confirm: String? = nil)
+    /// With `shortcut` (protocol 33) a plugin window dispatches the key combo
+    /// (such as `cmd+t`, `cmd+w`, `cmd+1`) to `action`.
+    case button(title: String, symbol: String? = nil, role: Role = .primary, action: ActionID, confirm: String? = nil, shortcut: String? = nil)
     case toggle(title: String, isOn: Bool, action: ActionID)
     /// A determinate gauge; `value` is clamped to `0...total` by renderers.
     /// With `timing` (protocol 11) the host computes the value from the clock
@@ -73,8 +75,9 @@ public indirect enum ViewNode: Codable, Equatable, Sendable {
     /// Flexible space along the enclosing stack's axis. Protocol 11.
     case spacer(minLength: Double? = nil)
     /// Any content as a button: a click sends `action`. Protocol 11.
-    /// `confirm` as on `button` (protocol 25).
-    case tappable(ViewNode, action: ActionID, confirm: String? = nil)
+    /// `confirm` as on `button` (protocol 25); `shortcut` as on `button`
+    /// (protocol 33).
+    case tappable(ViewNode, action: ActionID, confirm: String? = nil, shortcut: String? = nil)
     /// Children in rows of `columns` equal-width cells, filled left to right:
     /// tiles, launchers, stat blocks. Protocol 12.
     case grid(columns: Int, spacing: Double? = nil, children: [ViewNode])
@@ -119,6 +122,8 @@ public struct TerminalNode: Codable, Equatable, Sendable {
     public var onExit: ActionID?
     /// Receives `nil` when the terminal rings the bell (BEL).
     public var onBell: ActionID?
+    /// Receives `nil` when this terminal view takes keyboard focus (protocol 33).
+    public var onFocus: ActionID?
 
     public init(
         session: String,
@@ -132,7 +137,8 @@ public struct TerminalNode: Codable, Equatable, Sendable {
         onTitle: ActionID? = nil,
         onDirectory: ActionID? = nil,
         onExit: ActionID? = nil,
-        onBell: ActionID? = nil
+        onBell: ActionID? = nil,
+        onFocus: ActionID? = nil
     ) {
         self.session = session
         self.command = command
@@ -146,6 +152,7 @@ public struct TerminalNode: Codable, Equatable, Sendable {
         self.onDirectory = onDirectory
         self.onExit = onExit
         self.onBell = onBell
+        self.onFocus = onFocus
     }
 
     /// Default panel height when the plugin gives none.
@@ -469,7 +476,7 @@ extension ViewNode {
         switch self {
         case .stack(_, _, _, let children), .list(_, let children), .section(_, let children), .grid(_, _, let children):
             return children
-        case .styled(let child, _), .tappable(let child, _, _):
+        case .styled(let child, _), .tappable(let child, _, _, _):
             return [child]
         case .text, .label, .row, .badge, .button, .toggle, .progress, .divider, .labeled, .chart, .textField, .picker, .slider, .link, .empty, .form, .shape, .image, .timer, .clock, .spacer, .editor, .terminal:
             return []
@@ -521,7 +528,7 @@ extension ViewNode {
         switch self {
         case .text(let string, _, _), .badge(let string, _):
             return string
-        case .label(let title, _, _), .button(let title, _, _, _, _):
+        case .label(let title, _, _), .button(let title, _, _, _, _, _):
             return title
         case .styled(_, let style) where style.accessibilityLabel != nil:
             return style.accessibilityLabel ?? ""

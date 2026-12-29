@@ -296,36 +296,40 @@ public struct Button: StackbarView {
     var symbol: String?
     var role: Role
     var key: String?
+    var shortcut: String?
     var confirm: Confirm
     var label: ViewContent?
     var handler: RenderContext.Handler
 
     /// `confirm` as on `Row.action`: the host asks for a second press first.
-    public init(_ title: String, symbol: String? = nil, role: Role = .primary, key: String? = nil, confirm: Confirm = .none, action: @escaping @MainActor () async throws -> Void) {
+    /// `shortcut` (Stackbar 0.92.0) binds a window keyboard shortcut such as
+    /// `"cmd+t"` or `"cmd+1"` to this button.
+    public init(_ title: String, symbol: String? = nil, role: Role = .primary, key: String? = nil, shortcut: String? = nil, confirm: Confirm = .none, action: @escaping @MainActor () async throws -> Void) {
         self.title = title
         self.symbol = symbol
         self.role = role
         self.key = key
+        self.shortcut = shortcut
         self.confirm = confirm
         self.handler = { _ in try await action() }
     }
 
     /// A button drawn as any content: a round icon, a tile, a chip. Give it a
     /// `key` when the content has no text, so its action id stays stable.
-    public init(key: String? = nil, confirm: Confirm = .none, action: @escaping @MainActor () async throws -> Void, @ViewBuilder label: () -> ViewContent) {
-        self.init("", key: key, confirm: confirm, action: action)
+    public init(key: String? = nil, shortcut: String? = nil, confirm: Confirm = .none, action: @escaping @MainActor () async throws -> Void, @ViewBuilder label: () -> ViewContent) {
+        self.init("", key: key, shortcut: shortcut, confirm: confirm, action: action)
         self.label = label()
     }
 
     public func resolve(in context: RenderContext) -> [ViewNode] {
         guard let label else {
             let id = context.register("button/\(key ?? title)", confirm: confirm.text, handler)
-            return [.button(title: title, symbol: symbol, role: role, action: id, confirm: confirm.text)]
+            return [.button(title: title, symbol: symbol, role: role, action: id, confirm: confirm.text, shortcut: shortcut)]
         }
         let nodes = label.resolve(in: context)
         let content = nodes.count == 1 ? nodes[0] : .stack(axis: .horizontal, children: nodes)
         let id = context.register("button/\(key ?? content.plainText)", confirm: confirm.text, handler)
-        return [.tappable(content, action: id, confirm: confirm.text)]
+        return [.tappable(content, action: id, confirm: confirm.text, shortcut: shortcut)]
     }
 }
 
@@ -532,6 +536,7 @@ public struct Terminal: StackbarView {
     var onDirectory: (@MainActor (String) async throws -> Void)?
     var onExit: (@MainActor (Int) async throws -> Void)?
     var onBell: (@MainActor () async throws -> Void)?
+    var onFocus: (@MainActor () async throws -> Void)?
 
     public init(
         session: String,
@@ -545,7 +550,8 @@ public struct Terminal: StackbarView {
         onTitle: (@MainActor (String) async throws -> Void)? = nil,
         onDirectory: (@MainActor (String) async throws -> Void)? = nil,
         onExit: (@MainActor (Int) async throws -> Void)? = nil,
-        onBell: (@MainActor () async throws -> Void)? = nil
+        onBell: (@MainActor () async throws -> Void)? = nil,
+        onFocus: (@MainActor () async throws -> Void)? = nil
     ) {
         self.session = session
         self.command = command
@@ -559,6 +565,7 @@ public struct Terminal: StackbarView {
         self.onDirectory = onDirectory
         self.onExit = onExit
         self.onBell = onBell
+        self.onFocus = onFocus
     }
 
     public func resolve(in context: RenderContext) -> [ViewNode] {
@@ -582,6 +589,11 @@ public struct Terminal: StackbarView {
                 try await handler()
             }
         }
+        let focusID = onFocus.map { handler in
+            context.register("terminal/\(session)/focus") { _ in
+                try await handler()
+            }
+        }
         return [.terminal(TerminalNode(
             session: session,
             command: command,
@@ -594,7 +606,8 @@ public struct Terminal: StackbarView {
             onTitle: titleID,
             onDirectory: directoryID,
             onExit: exitID,
-            onBell: bellID
+            onBell: bellID,
+            onFocus: focusID
         ))]
     }
 }

@@ -87,16 +87,29 @@ public enum PluginResources {
         return decoded
     }
 
+    static func bundleDirectory(for executable: URL) -> URL? {
+        let dir = executable.deletingLastPathComponent()
+        let name = executable.lastPathComponent
+        let suffixes = ["_\(name).bundle", "_\(name).resources"]
+        let items = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        let matched = items.sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .first { item in suffixes.contains { item.lastPathComponent.hasSuffix($0) } }
+        guard let bundle = matched else { return nil }
+        for candidate in ["Contents/Resources/Resources", "Contents/Resources", "Resources", ""] {
+            let url = candidate.isEmpty ? bundle : bundle.appendingPathComponent(candidate, isDirectory: true)
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+        }
+        return nil
+    }
+
     private static func fallbackDirectory() -> URL? {
         if let env = ProcessInfo.processInfo.environment["STACKBAR_PLUGIN_RESOURCES"], !env.isEmpty {
             let url = URL(fileURLWithPath: env, isDirectory: true)
             if FileManager.default.fileExists(atPath: url.path) { return url }
         }
-        if let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() {
-            let name = executable.lastPathComponent
-            let bundle = executable.deletingLastPathComponent()
-                .appendingPathComponent("\(name)_\(name).bundle/Resources", isDirectory: true)
-            if FileManager.default.fileExists(atPath: bundle.path) { return bundle }
+        if let executable = Bundle.main.executableURL?.resolvingSymlinksInPath(),
+           let bundle = bundleDirectory(for: executable) {
+            return bundle
         }
         return nil
     }

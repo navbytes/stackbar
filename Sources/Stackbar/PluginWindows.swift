@@ -65,7 +65,8 @@ final class PluginWindows: NSObject, NSWindowDelegate {
         }
         let isTerminal = (controller.window ?? controller.panel)?.containsTerminal == true
         let initialRect = isTerminal ? NSRect(x: 0, y: 0, width: 780, height: 520) : NSRect(x: 0, y: 0, width: 560, height: 640)
-        let window = NSWindow(
+        let window = PluginWindow(
+            controller: controller,
             contentRect: initialRect,
             styleMask: [.titled, .closable, .resizable, .miniaturizable],
             backing: .buffered,
@@ -99,6 +100,64 @@ final class PluginWindows: NSObject, NSWindowDelegate {
         }
         onWindowClosed?(window)
         updatePresence(excluding: window)
+    }
+}
+
+/// A plugin window that dispatches `shortcut:` keys declared on `Button` /
+/// `tappable` nodes before `NSApp.mainMenu` runs (so `⌘W`, `⌘T`, `⌘1–9`, `⌘D`,
+/// `⌘=`/`⌘-`/`⌘0` work even while an embedded terminal has first responder).
+final class PluginWindow: NSWindow {
+    private weak var controller: PluginController?
+
+    init(controller: PluginController, contentRect: NSRect, styleMask: NSWindow.StyleMask, backing: NSWindow.BackingStoreType, defer flag: Bool) {
+        self.controller = controller
+        super.init(contentRect: contentRect, styleMask: styleMask, backing: backing, defer: flag)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let relevant = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if !relevant.isDisjoint(with: [.command, .control, .option]),
+           let controller,
+           let root = controller.window ?? controller.panel {
+            for (spec, action) in root.shortcuts {
+                if let combo = KeyCombo(spec), Self.matches(combo, event: event, modifiers: relevant) {
+                    controller.send(action, nil)
+                    return true
+                }
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private static func matches(_ combo: KeyCombo, event: NSEvent, modifiers: NSEvent.ModifierFlags) -> Bool {
+        var expected: NSEvent.ModifierFlags = []
+        if combo.modifiers.contains(.command) { expected.insert(.command) }
+        if combo.modifiers.contains(.shift) { expected.insert(.shift) }
+        if combo.modifiers.contains(.option) { expected.insert(.option) }
+        if combo.modifiers.contains(.control) { expected.insert(.control) }
+        let raw = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        // Allow both ⌘= and ⇧⌘= (⌘+) to match `cmd+=` for zoom-in convenience.
+        if case .character("=") = combo.key, expected == [.command],
+           (modifiers == [.command] || modifiers == [.command, .shift]),
+           (raw == "=" || raw == "+") {
+            return true
+        }
+        guard modifiers == expected else { return false }
+        switch combo.key {
+        case .character(let ch):
+            return raw == String(ch).lowercased()
+        case .return: return event.keyCode == 36 || event.keyCode == 76
+        case .delete: return event.keyCode == 51
+        case .forwardDelete: return event.keyCode == 117
+        case .escape: return event.keyCode == 53
+        case .space: return event.keyCode == 49
+        case .tab: return event.keyCode == 48
+        case .up: return event.keyCode == 126
+        case .down: return event.keyCode == 125
+        case .left: return event.keyCode == 123
+        case .right: return event.keyCode == 124
+        case .function: return false
+        }
     }
 }
 

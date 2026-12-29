@@ -114,16 +114,16 @@ public struct ActionConfirmer: Equatable, Sendable {
     static func decorate(_ node: ViewNode, arm: Arm) -> ViewNode {
         let title = armedTitle(arm.text)
         switch node {
-        case .button(_, let symbol, _, let action, let confirm) where action == arm.action:
-            return .button(title: title, symbol: symbol ?? "exclamationmark.circle", role: .critical, action: action, confirm: confirm)
-        case .tappable(let content, let action, let confirm) where action == arm.action:
+        case .button(_, let symbol, _, let action, let confirm, let shortcut) where action == arm.action:
+            return .button(title: title, symbol: symbol ?? "exclamationmark.circle", role: .critical, action: action, confirm: confirm, shortcut: shortcut)
+        case .tappable(let content, let action, let confirm, let shortcut) where action == arm.action:
             var style = Style()
             style.accessibilityLabel = title
             let marked: ViewNode = .stack(axis: .horizontal, spacing: 6, children: [
                 content,
                 .label(title, symbol: "exclamationmark.circle", role: .critical),
             ])
-            return .tappable(.styled(marked, style: style), action: action, confirm: confirm)
+            return .tappable(.styled(marked, style: style), action: action, confirm: confirm, shortcut: shortcut)
         case .row(var row) where row.actions.contains(where: { $0.id == arm.action }):
             row.subtitle = title
             row.actions = row.actions.map { ref in

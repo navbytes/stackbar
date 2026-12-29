@@ -65,7 +65,7 @@ public struct PluginSettingsOutline: Equatable, Sendable {
             switch node {
             case .text(let string, _, _), .badge(let string, _):
                 found.append(string)
-            case .label(let title, _, _), .button(let title, _, _, _, _), .toggle(let title, _, _), .link(let title, _):
+            case .label(let title, _, _), .button(let title, _, _, _, _, _), .toggle(let title, _, _), .link(let title, _):
                 found.append(title)
             case .section(let title, _):
                 if let title { found.append(title) }

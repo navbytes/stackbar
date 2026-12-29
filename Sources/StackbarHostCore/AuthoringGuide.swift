@@ -354,7 +354,7 @@ for a form to flag. Errors name the placeholder that failed.
   axes (`1.9B`), and a donut lists each slice's share. A `Section` without
   rows is drawn as a card, so group charts and values in one; an `HStack` of
   such sections makes a row of stat tiles.
-- `Button(title, symbol:, role:) { }`, `Toggle(title, isOn:) { newValue in }`
+- `Button(title, symbol:, role:, shortcut: "cmd+t") { }`, `Toggle(title, isOn:) { newValue in }` (`shortcut:` binds a window keyboard shortcut such as `"cmd+t"`, `"cmd+w"`, `"cmd+1"`, `"cmd+="` on both plain and custom-label buttons; 0.92.0)
 - `TextField(placeholder, text:) { submitted in }`, `Picker(title, options:, selection:, style: .segmented) { choice in }`
 - `Slider(title, value:, in: 0...10, step:) { value in }` sends on release; `live: true` also sends while dragging (keep the handler cheap), `Link(title, url:)`
 - `ContentUnavailableView(title, symbol:, message:)`
@@ -364,13 +364,14 @@ for a form to flag. Errors name the placeholder that failed.
   A new `document` swaps the text; the same one keeps the user's. `markdown` styles headings,
   emphasis, code, quotes, lists and task boxes as typed and adds ⌘B ⌘I ⇧⌘X ⌘E ⌘K, ⌘Return (tick),
   Return (next item) and Tab. In a window it fills the window; in the panel it is `minHeight` tall.
-- `Terminal(session: tab.id, command: nil, workingDirectory: "~/repos", fontSize: 13, theme: theme, focus: true, onTitle: { … }, onDirectory: { … }, onExit: { code in … }, onBell: { … })`
+- `Terminal(session: tab.id, command: nil, workingDirectory: "~/repos", fontSize: 13, theme: theme, focus: true, onTitle: { … }, onDirectory: { … }, onExit: { code in … }, onBell: { … }, onFocus: { … })`
   embeds a live interactive pseudo-terminal inside the plugin's window or panel (needs `.terminal`,
-  minimumStackbar `0.91.0`). Sessions live in the host keyed by `session` across window/popover close
+  minimumStackbar `0.91.0`; `onFocus` 0.92.0). Sessions live in the host keyed by `session` across window/popover close
   and tab switches until closed with `Stackbar.terminalClose(session:)` or the plugin stops. Leave
   `command` nil for the user's login shell, or pass `[program, args…]` (never run through `sh -c`).
   `TerminalTheme(background:, foreground:, cursor:, selection:, palette:)` sets `#RRGGBB` colors and
-  16 ANSI colors. In a window it fills the frame edge-to-edge; in the panel it is at least 120 pt tall.
+  16 ANSI colors. In a window it fills the frame edge-to-edge (and multiple `Terminal` views inside an
+  `HStack` or `VStack` form split panes); in the panel it is at least 120 pt tall.
 
 Roles: `.primary .secondary .accent .success .warning .critical`. Without
 styling the host picks colors and sizes per surface and appearance, which is
