@@ -3,6 +3,13 @@
 Each release's section is its release notes on GitHub and in the update
 window. Write for people who use Stackbar, not for the code.
 
+## 0.91.0
+
+### Added
+- **Embedded interactive terminals for plugins.** Plugins approved for terminal access can now embed live interactive terminal sessions (`Terminal(...)`, protocol 32) directly inside a Stackbar window or popover, backed by a real pseudo-terminal with true color, mouse reporting, themes and custom font sizes.
+- **Persistent sessions.** Terminal sessions stay alive in the background across closing and reopening popovers or windows and across tab switches, and shut down cleanly when closed or when the plugin stops.
+- **Updated AI plugin instructions.** The in-app `Plugins/AGENTS.md` note and authoring guide now cover multi-file folder plugins, bundled `Resources/`, and embedded terminal views.
+
 ## 0.90.0
 
 ### Added
