@@ -67,7 +67,11 @@ public final class ChildProcess: @unchecked Sendable {
             posix_spawn_file_actions_adddup2(&actions, errors.write, 2)
         }
         if let workingDirectory {
+            #if os(macOS)
+            posix_spawn_file_actions_addchdir(&actions, workingDirectory)
+            #else
             posix_spawn_file_actions_addchdir_np(&actions, workingDirectory)
+            #endif
         }
         // A fresh process group, and default signal handling: the host ignores
         // SIGPIPE, and an ignored signal would otherwise be inherited.

@@ -483,10 +483,9 @@ final class PluginController: Identifiable {
 
     /// Loads a tree's remote images for the panel, window and settings
     /// surfaces, from the domains the user approved the plugin to reach.
-    var remoteImages: (@Sendable (String) -> Data?)? {
-        _ = imageGeneration
+    var remoteImages: (any StackbarImageLoader)? {
         guard let images = model?.services.images else { return nil }
-        return { images.data(for: $0) }
+        return RemoteImageLoader(store: images, generation: imageGeneration)
     }
 
     /// `loaded` runs when one or more images newly arrive.
@@ -574,5 +573,11 @@ final class PluginController: Identifiable {
             }
         }
     }
+}
+
+struct RemoteImageLoader: StackbarImageLoader {
+    let store: RemoteImageStore
+    let generation: Int
+    func callAsFunction(_ url: String) -> Data? { store.data(for: url) }
 }
 #endif

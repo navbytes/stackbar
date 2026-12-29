@@ -543,7 +543,7 @@ final class HUD {
     private var hide: Task<Void, Never>?
 
     func show(_ message: String, isError: Bool = false) {
-        let panel = self.panel ?? make()
+        let panel = self.panel ?? Self.makeOverlayPanel()
         self.panel = panel
         let label = NSTextField(labelWithString: message)
         label.font = .systemFont(ofSize: 14, weight: .medium)
@@ -577,7 +577,7 @@ final class HUD {
         }
     }
 
-    private func make() -> NSPanel {
+    static func makeOverlayPanel() -> NSPanel {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear

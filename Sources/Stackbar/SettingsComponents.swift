@@ -29,7 +29,7 @@ struct PluginIcon: View {
     }
 
     /// The system colour nearest each design-system hue; grey without one.
-    static func color(_ accent: Accent?) -> Color {
+    nonisolated static func color(_ accent: Accent?) -> Color {
         guard let accent else { return .gray }
         switch accent {
         case .blue: return .blue
@@ -103,9 +103,7 @@ struct SettingsPage<Content: View>: View {
                 .frame(maxWidth: .infinity)
             }
             // The section links on a long plugin page jump with this.
-            .environment(\.stackbarScrollTo, { key in
-                withAnimation(.snappy(duration: 0.25)) { proxy.scrollTo(key, anchor: .top) }
-            })
+            .environment(\.stackbarScrollTo, StackbarScroller(proxy: proxy, animatedTop: true))
         }
     }
 }

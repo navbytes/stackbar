@@ -36,7 +36,7 @@ struct PanelView: View {
                     }
                 }
                 .frame(maxHeight: 560)
-                .environment(\.stackbarScrollTo, { key in proxy.scrollTo(key) })
+                .environment(\.stackbarScrollTo, StackbarScroller(proxy: proxy))
                 .environment(\.stackbarShownCount, controller.panelShownCount)
                 .environment(\.stackbarImageData, AppModel.previewImages(for: controller))
                 .environment(\.stackbarRemoteImage, controller.remoteImages)

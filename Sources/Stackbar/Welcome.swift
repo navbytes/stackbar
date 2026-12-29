@@ -54,7 +54,7 @@ struct PaletteHotKeyPicker: View {
 /// in the palette. Drawn with the Settings pieces (`SettingsGroup`,
 /// `SettingsRow`, `PluginIcon`) so it looks like the rest of Stackbar.
 struct WelcomeView: View {
-    static let seenKey = "welcomeSeen"
+    nonisolated static let seenKey = "welcomeSeen"
     static let width: CGFloat = 600
     static let height: CGFloat = 640
 

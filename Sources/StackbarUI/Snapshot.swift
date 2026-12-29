@@ -12,7 +12,7 @@ public enum Snapshot {
     /// beforehand: a snapshot is drawn at once and can't wait for them.
     /// `widgetSizes`: the widget's tree per size, from a plugin that draws
     /// one per size; the others show `node`.
-    public static func png(_ node: ViewNode, surface: Surface, widgetSizes: [WidgetSize: ViewNode] = [:], dark: Bool = false, scale: CGFloat = 2, images: (@Sendable (String) -> Data?)? = nil) -> Data? {
+    public static func png(_ node: ViewNode, surface: Surface, widgetSizes: [WidgetSize: ViewNode] = [:], dark: Bool = false, scale: CGFloat = 2, images: [String: Data] = [:]) -> Data? {
         let content: AnyView
         switch surface {
         case .menuBar:
@@ -32,7 +32,7 @@ public enum Snapshot {
             .background(Color(nsColor: .windowBackgroundColor))
             .environment(\.colorScheme, dark ? .dark : .light)
             .environment(\.stackbarSnapshot, true)
-            .environment(\.stackbarRemoteImage, images)
+            .environment(\.stackbarRemoteImage, images.isEmpty ? nil : DictionaryImageLoader(images: images))
         let renderer = ImageRenderer(content: view)
         renderer.scale = scale
         guard let image = renderer.nsImage, let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else { return nil }

@@ -1,6 +1,6 @@
 #if os(macOS)
 import AppKit
-import UserNotifications
+@preconcurrency import UserNotifications
 import StackbarHostCore
 import StackbarProtocol
 
@@ -42,9 +42,10 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
         }
         content.userInfo = info
         let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else { return }
-            center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        Task {
+            guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
+            try? await center.add(request)
         }
     }
 

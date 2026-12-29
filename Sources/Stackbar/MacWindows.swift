@@ -96,14 +96,14 @@ enum MacWindows {
         var entries: [(info: WindowInfo, element: AXUIElement, pid: pid_t)] = []
         for app in scene.apps {
             let element = AXWorker.timed(AXUIElementCreateApplication(app.pid))
-            for window in elements(element, kAXWindowsAttribute) {
-                if let subrole = string(window, kAXSubroleAttribute), subrole != kAXStandardWindowSubrole { continue }
-                if bool(window, "AXFullScreen") { continue }
+            for window in AXWorker.elements(element, kAXWindowsAttribute) {
+                if let subrole = AXWorker.string(window, kAXSubroleAttribute), subrole != kAXStandardWindowSubrole { continue }
+                if AXWorker.bool(window, "AXFullScreen") { continue }
                 guard let frame = frame(window), frame.width > 1, frame.height > 1 else { continue }
-                let minimized = bool(window, kAXMinimizedAttribute)
+                let minimized = AXWorker.bool(window, kAXMinimizedAttribute)
                 let onScreen = stack.firstIndex(where: { $0.pid == app.pid && close($0.frame, frame) })
                 let rank = minimized ? Int.max : (onScreen ?? Int.max - 1)
-                let info = WindowInfo(appID: app.bundleID, appName: app.name, title: string(window, kAXTitleAttribute) ?? "", frame: frame, displayID: base.display(for: frame)?.id, order: rank, isMinimized: minimized)
+                let info = WindowInfo(appID: app.bundleID, appName: app.name, title: AXWorker.string(window, kAXTitleAttribute) ?? "", frame: frame, displayID: base.display(for: frame)?.id, order: rank, isMinimized: minimized)
                 entries.append((info, window, app.pid))
             }
         }
@@ -266,27 +266,8 @@ enum MacWindows {
 
     // MARK: Accessibility values
 
-    private nonisolated static func copy(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
-        return value
-    }
-
-    private nonisolated static func elements(_ element: AXUIElement, _ attribute: String) -> [AXUIElement] {
-        // The timeout isn't passed on to the elements read from one.
-        ((copy(element, attribute) as? [AXUIElement]) ?? []).map { AXWorker.timed($0) }
-    }
-
-    private nonisolated static func string(_ element: AXUIElement, _ attribute: String) -> String? {
-        copy(element, attribute) as? String
-    }
-
-    private nonisolated static func bool(_ element: AXUIElement, _ attribute: String) -> Bool {
-        (copy(element, attribute) as? Bool) ?? false
-    }
-
     private nonisolated static func frame(_ window: AXUIElement) -> WindowRect? {
-        guard let position = copy(window, kAXPositionAttribute), let extent = copy(window, kAXSizeAttribute),
+        guard let position = AXWorker.copy(window, kAXPositionAttribute), let extent = AXWorker.copy(window, kAXSizeAttribute),
               CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(extent) == AXValueGetTypeID() else { return nil }
         var point = CGPoint.zero
         var size = CGSize.zero

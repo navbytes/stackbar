@@ -3,6 +3,7 @@ import AppKit
 import Observation
 import StackbarHostCore
 import StackbarProtocol
+import StackbarUI
 
 /// Outbound UI and navigation callbacks injected by the app shell (`AppDelegate`),
 /// keeping `AppModel`, `StoreModel`, and `CommandCenter` free of `AppDelegate.shared`.
@@ -105,10 +106,9 @@ final class AppModel {
 
     /// Loads kept clipboard images for a plugin's row previews; only for
     /// plugins allowed to read the clipboard.
-    static func previewImages(for controller: PluginController) -> (@Sendable (String) -> Data?)? {
+    static func previewImages(for controller: PluginController) -> (any StackbarImageLoader)? {
         guard controller.manifest?.capabilities.contains(.clipboard) == true else { return nil }
-        let store = clipboardImages
-        return { id in store.data(for: id) }
+        return ClipboardImageLoader(store: clipboardImages)
     }
 
     init(router: AppRouter = AppRouter(), log: any HostLogger = HostLog.shared) {
@@ -697,6 +697,11 @@ final class AppModel {
             agentGatewayError = "\(error)"
         }
     }
+}
+
+struct ClipboardImageLoader: StackbarImageLoader {
+    let store: ClipboardImageStore
+    func callAsFunction(_ id: String) -> Data? { store.data(for: id) }
 }
 
 /// Lets `HostServices` (which is `Sendable` and built before `AppModel` finishes

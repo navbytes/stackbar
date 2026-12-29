@@ -9,11 +9,10 @@ import StackbarProtocol
 /// followed by a render shows the new state. Rendering a file whose source
 /// changed rebuilds and restarts it.
 public final class AuthoringTools: MCPToolProvider, @unchecked Sendable {
-    /// Draws a surface; the closure it gets loads the remote images the
-    /// tree names, fetched beforehand.
+    /// Draws a surface; receives the prefetched remote images the tree names.
     /// The surface's tree, the surface, the widget's tree per size (protocol
     /// 31; empty when the plugin draws one tree) and the fetched images.
-    public typealias PNGRenderer = @Sendable (ViewNode, Surface, [WidgetSize: ViewNode], @escaping @Sendable (String) -> Data?) async -> Data?
+    public typealias PNGRenderer = @Sendable (ViewNode, Surface, [WidgetSize: ViewNode], [String: Data]) async -> Data?
 
     private let loader: PluginLoader
     private let services: HostServices
@@ -221,10 +220,15 @@ public final class AuthoringTools: MCPToolProvider, @unchecked Sendable {
             for surface in wanted {
                 guard let node = views[surface] else { continue }
                 let sizes = surface == .widget ? sized : [:]
+                let trees = [node] + Array(sizes.values)
                 if let manifest {
-                    for tree in [node] + Array(sizes.values) { await images.load(tree, pluginID: manifest.id, allowedHosts: manifest.networkHosts) }
+                    for tree in trees { await images.load(tree, pluginID: manifest.id, allowedHosts: manifest.networkHosts) }
                 }
-                guard let data = await png(node, surface, sizes, { images.data(for: $0) }) else { continue }
+                var prefetched: [String: Data] = [:]
+                for url in Set(trees.flatMap(\.imageURLs)) {
+                    if let data = images.data(for: url) { prefetched[url] = data }
+                }
+                guard let data = await png(node, surface, sizes, prefetched) else { continue }
                 content.append(.text(surface.rawValue))
                 content.append(.image(data, mimeType: "image/png"))
             }
