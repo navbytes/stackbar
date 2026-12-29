@@ -449,8 +449,9 @@ public final class PluginInstaller: @unchecked Sendable {
     }
 
     /// Verifies the bundle, pins or checks its publisher, and writes its
-    /// source. Returns the plugin file; `PluginInstallation` then checks
-    /// that the built manifest matches `bundle.manifest`.
+    /// source (single file for format 1, folder for format 2). Returns the
+    /// plugin path; `PluginInstallation` then checks that the built manifest
+    /// matches `bundle.manifest`.
     @discardableResult
     public func install(_ bundle: PluginBundle) throws -> URL {
         try bundle.verify()
@@ -458,24 +459,47 @@ public final class PluginInstaller: @unchecked Sendable {
         return try lock.withLock {
             var records = load()
             let existing = records.first { $0.id == bundle.manifest.id }
-            let file = existing.map { URL(fileURLWithPath: $0.file) } ?? newFile(for: bundle.manifest.id, among: records)
+            let existingURL = existing.map { URL(fileURLWithPath: $0.file) }
+            let target: URL
+            if let existingURL,
+               (bundle.isFolder && existingURL.pathExtension != "swift")
+                || (!bundle.isFolder && existingURL.pathExtension == "swift") {
+                target = existingURL
+            } else {
+                target = newDestination(for: bundle.manifest.id, isFolder: bundle.isFolder, among: records)
+            }
             try FileManager.default.createDirectory(at: pluginsDirectory, withIntermediateDirectories: true)
-            try bundle.source.write(to: file, atomically: true, encoding: .utf8)
+            try bundle.write(to: target)
+            // When upgrading between single-file and folder format, clean up the old path.
+            if let existingURL, existingURL.standardizedFileURL != target.standardizedFileURL {
+                try? FileManager.default.removeItem(at: existingURL)
+            }
             records.removeAll { $0.id == bundle.manifest.id }
-            records.append(Installed(id: bundle.manifest.id, file: file.path, version: bundle.manifest.version, publisher: bundle.publisher.name, installedAt: Date()))
+            records.append(Installed(id: bundle.manifest.id, file: target.path, version: bundle.manifest.version, publisher: bundle.publisher.name, installedAt: Date()))
             try save(records)
-            return file
+            return target
         }
     }
 
-    /// `<sanitized id>.swift`, unless another installed plugin's id sanitizes
-    /// to the same name (`dev.a-b.c` and `dev-a.b.c`): then the name carries a
-    /// short digest of the id, so one never overwrites the other's source.
+    /// `<sanitized id>.swift` (or `<sanitized id>` for a folder plugin), unless
+    /// another installed plugin's id sanitizes to the same name: then the name
+    /// carries a short digest of the id, so one never overwrites another's source.
     func newFile(for id: String, among records: [Installed]) -> URL {
+        newDestination(for: id, isFolder: false, among: records)
+    }
+
+    func newDestination(for id: String, isFolder: Bool, among records: [Installed]) -> URL {
         let name = PluginBuilder.sanitizedName(id)
-        let plain = pluginsDirectory.appendingPathComponent(name + ".swift")
-        guard records.contains(where: { $0.id != id && URL(fileURLWithPath: $0.file).standardizedFileURL == plain.standardizedFileURL }) else { return plain }
-        return pluginsDirectory.appendingPathComponent("\(name)-\(SHA256.hex(Data(id.utf8)).prefix(8)).swift")
+        let suffix = isFolder ? "" : ".swift"
+        let plain = pluginsDirectory.appendingPathComponent(name + suffix, isDirectory: isFolder)
+        let clashes = records.contains { record in
+            guard record.id != id else { return false }
+            let recordURL = URL(fileURLWithPath: record.file).standardizedFileURL
+            return recordURL == plain.standardizedFileURL
+                || recordURL.deletingPathExtension().lastPathComponent == name
+        }
+        guard clashes else { return plain }
+        return pluginsDirectory.appendingPathComponent("\(name)-\(SHA256.hex(Data(id.utf8)).prefix(8))\(suffix)", isDirectory: isFolder)
     }
 
     /// Drops the record of where a plugin came from, leaving its file alone

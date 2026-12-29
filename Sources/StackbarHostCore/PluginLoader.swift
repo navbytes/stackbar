@@ -22,11 +22,11 @@ public struct PluginLoader: Sendable {
         self.sandbox = sandbox
     }
 
-    /// The helper a source runs as: a `.swift` file is built (cached by
-    /// content), anything else is taken to be a helper already. Throws
-    /// `PluginBuilder.Failure` with diagnostics when it doesn't compile.
+    /// The helper a source runs as: a `.swift` file or plugin folder is built
+    /// (cached by content), anything else is taken to be a helper already.
+    /// Throws `PluginBuilder.Failure` with diagnostics when it doesn't compile.
     public func helper(for source: URL, ticket: BuildTicket? = nil) throws -> PluginBuilder.Output {
-        guard source.pathExtension == "swift" else { return PluginBuilder.Output(binary: source, cached: true) }
+        guard PluginSource.isPluginSource(source) else { return PluginBuilder.Output(binary: source, cached: true) }
         guard let builder else { throw LoadError.noBuilder }
         return try builder.build(source: source, ticket: ticket)
     }

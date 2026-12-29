@@ -53,7 +53,12 @@ public enum PluginEditor: String, CaseIterable, Codable, Sendable {
 
     /// What the agent is asked to do first. Also what "Copy Agent Prompt" copies.
     public static func prompt(for file: URL) -> String {
-        "Help me change the Stackbar plugin \(file.lastPathComponent) in this folder. Read AGENTS.md here first: "
+        if PluginSource.isDirectory(file) {
+            let entry = PluginSource.entryFile(in: file)?.lastPathComponent ?? PluginSource.entryFileName
+            return "Help me change the Stackbar plugin in the \(file.lastPathComponent)/ folder (entry point: \(entry)). Read AGENTS.md in the parent Plugins folder first: "
+                + "it says how to load the plugin authoring guide and how to build and render the plugin to check every change."
+        }
+        return "Help me change the Stackbar plugin \(file.lastPathComponent) in this folder. Read AGENTS.md here first: "
             + "it says how to load the plugin authoring guide and how to build and render the plugin to check every change."
     }
 
@@ -61,7 +66,7 @@ public enum PluginEditor: String, CaseIterable, Codable, Sendable {
     /// `customCommand` is used by `custom`; `{file}`, `{dir}`, `{prompt}` and
     /// `{stackbarctl}` in it are replaced by shell-quoted values.
     public func script(for file: URL, stackbarctl: String, customCommand: String = "") -> String {
-        let directory = file.deletingLastPathComponent().path
+        let directory = PluginSource.isDirectory(file) ? file.path : file.deletingLastPathComponent().path
         let prompt = Self.prompt(for: file)
         let quotedPrompt = shellQuote(prompt)
         let quotedTool = shellQuote(stackbarctl)

@@ -243,6 +243,7 @@ extension PluginBuilder {
     /// Builds a helper to publish, always from the source, and describes it.
     /// The record still needs its URL and the publisher's signature.
     public func buildHelper(source: URL) throws -> (binary: URL, record: HelperRecord) {
+        let snapshot = try PluginSource.load(source)
         var builder = self
         builder.usesPrebuilt = false
         let binary = try builder.build(source: source).binary
@@ -251,7 +252,7 @@ extension PluginBuilder {
             throw Failure(diagnostics: [], log: "can't read the protocol version of the StackbarKit at \(stackbarPackage.path)")
         }
         let data = try Data(contentsOf: binary)
-        let record = HelperRecord(id: manifest.id, version: manifest.version, sourceDigest: SHA256.hex(try Data(contentsOf: source)),
+        let record = HelperRecord(id: manifest.id, version: manifest.version, sourceDigest: snapshot.sourceDigest,
                                   stackbarKit: stackbarKit, protocolVersion: protocolVersion, arch: PrebuiltHelpers.arch,
                                   url: "", sha256: SHA256.hex(data), size: data.count)
         return (binary, record)
@@ -292,8 +293,8 @@ extension PrebuiltHelpers {
     public static func missing(installed: [PluginInstaller.Installed], builder: PluginBuilder) -> [PluginInstaller.Installed] {
         installed.filter { record in
             let file = URL(fileURLWithPath: record.file)
-            guard let source = try? Data(contentsOf: file) else { return false }
-            return !builder.hasPrebuilt(sourceDigest: SHA256.hex(source), compatible: false) && !builder.hasCachedBuild(source: file, code: source)
+            guard let snapshot = try? PluginSource.load(file) else { return false }
+            return !builder.hasPrebuilt(sourceDigest: snapshot.sourceDigest, compatible: false) && !builder.hasCachedBuild(source: file, snapshot: snapshot)
         }
     }
 
@@ -308,10 +309,10 @@ extension PrebuiltHelpers {
         let cache = HelperIndexCache()
         var refreshed: [String] = []
         for record in installed {
-            guard let source = try? Data(contentsOf: URL(fileURLWithPath: record.file)),
+            guard let snapshot = try? PluginSource.load(URL(fileURLWithPath: record.file)),
                   let publicKey = publishers.publisher(for: record.id)?.publicKey,
                   let catalog = catalogs.first(where: { catalog in catalog.index.plugins.contains { $0.id == record.id } }) else { continue }
-            let digest = SHA256.hex(source)
+            let digest = snapshot.sourceDigest
             if builder.hasPrebuilt(sourceDigest: digest, compatible: false) { continue }
             // Without a compiler, a compatible helper keeps the plugin
             // running; once there is one, only an exact match is worth a
