@@ -224,6 +224,10 @@ arguments lists every command.
 
 ## How it fits together
 
+See [docs/architecture.md](docs/architecture.md) for module boundaries,
+hexagonal ports, and trust invariants, and [docs/lexicon.md](docs/lexicon.md)
+for the domain model and vocabulary.
+
 | Module | What it does |
 | --- | --- |
 | `StackbarProtocol` | The wire contract: `ViewNode`, `Manifest`, capabilities, and the host and plugin messages (newline-delimited JSON, protocol 2). Depends on nothing. |
