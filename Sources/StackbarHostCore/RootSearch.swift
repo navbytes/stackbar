@@ -1,5 +1,6 @@
 import Foundation
 import StackbarProtocol
+import Synchronization
 
 /// Which root-search commands the palette asks about what was typed, and
 /// how long it waits for them.
@@ -81,18 +82,17 @@ public enum RootSearchGate {
 /// A command whose last `strikes` answers each took longer than `limit` is
 /// benched for `bench`: the palette stops asking it, though its own command
 /// still works. One quick answer clears its strikes.
-public final class RootSearchBudget: @unchecked Sendable {
+public final class RootSearchBudget: Sendable {
     public let limit: TimeInterval
     public let strikes: Int
     public let bench: TimeInterval
 
-    private struct Record {
+    private struct Record: Sendable {
         var slow = 0
         var benchedUntil: Date?
     }
 
-    private let lock = NSLock()
-    private var records: [CommandKey: Record] = [:]
+    private let records = Mutex<[CommandKey: Record]>([:])
 
     public init(limit: TimeInterval = 0.4, strikes: Int = 3, bench: TimeInterval = 10 * 60) {
         self.limit = limit
@@ -103,7 +103,7 @@ public final class RootSearchBudget: @unchecked Sendable {
     /// Notes how long an answer took. True when that benches the command.
     @discardableResult
     public func record(_ key: CommandKey, took seconds: TimeInterval, now: Date = Date()) -> Bool {
-        lock.withLock {
+        records.withLock { records in
             var record = records[key] ?? Record()
             guard seconds > limit else {
                 record.slow = 0
@@ -123,7 +123,7 @@ public final class RootSearchBudget: @unchecked Sendable {
 
     /// Whether the palette should leave the command out for now.
     public func isBenched(_ key: CommandKey, now: Date = Date()) -> Bool {
-        lock.withLock {
+        records.withLock { records in
             guard let until = records[key]?.benchedUntil else { return false }
             if until > now { return true }
             records[key]?.benchedUntil = nil
@@ -133,7 +133,7 @@ public final class RootSearchBudget: @unchecked Sendable {
 
     /// Forgets a plugin's records, when it restarts or is updated.
     public func forget(pluginID: String) {
-        lock.withLock { records = records.filter { $0.key.pluginID != pluginID } }
+        records.withLock { records in records = records.filter { $0.key.pluginID != pluginID } }
     }
 }
 

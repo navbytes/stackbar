@@ -73,6 +73,21 @@ func prebuiltHelper(_ rest: [String]) {
     }
 }
 
+/// `readme <README.md> [--version <ver>]`: prints the canonical parsed `StoreSite.About` JSON.
+@MainActor
+func parseReadme(_ rest: [String]) {
+    guard let path = rest.first, !path.hasPrefix("-") else { fail("usage: stackbarctl readme <README.md> [--version <version>]") }
+    do {
+        let markdown = try String(contentsOfFile: path, encoding: .utf8)
+        let about = PluginReadme.parse(markdown, version: flag("--version", in: rest))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        print(String(decoding: try encoder.encode(about), as: UTF8.self))
+    } catch {
+        fail("\(error)")
+    }
+}
+
 /// `keygen`: a publisher key.
 @MainActor
 func keygen(_ rest: [String]) {

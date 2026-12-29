@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The plugin's line to the host for everything it can't or shouldn't do
 /// itself: secrets, HTTP to declared domains, OAuth tokens, notifications,
@@ -221,13 +222,12 @@ public struct HostError: Error, CustomStringConvertible, Sendable {
 }
 
 /// A value shared with a cancellation handler, which may run on any thread.
-final class LockedBox<Value: Sendable>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: Value
-    init(_ value: Value) { stored = value }
+final class LockedBox<Value: Sendable>: Sendable {
+    private let stored: Mutex<Value>
+    init(_ value: Value) { stored = Mutex(value) }
     var value: Value {
-        get { lock.withLock { stored } }
-        set { lock.withLock { stored = newValue } }
+        get { stored.withLock { $0 } }
+        set { stored.withLock { $0 = newValue } }
     }
 }
 

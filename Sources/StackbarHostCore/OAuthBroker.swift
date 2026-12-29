@@ -3,6 +3,7 @@ import Foundation
 import FoundationNetworking
 #endif
 import StackbarProtocol
+import Synchronization
 
 /// Signs in to OAuth 2.0 providers for plugins and keeps their tokens.
 ///
@@ -25,17 +26,24 @@ public actor OAuthBroker {
         }
     }
 
+    public typealias TokenFetch = @Sendable (URLRequest) async throws -> (Data, URLResponse)
+
     private let secrets: any SecretStore
     private let openURL: @Sendable (URL) -> Void
     private let timeout: Double
-    private let session: URLSession
+    private let fetch: TokenFetch
     private var inFlight: [String: Task<Token, Error>] = [:]
 
-    public init(secrets: any SecretStore, timeout: Double = 300, openURL: @escaping @Sendable (URL) -> Void) {
+    public init(secrets: any SecretStore, timeout: Double = 300, fetch: TokenFetch? = nil, openURL: @escaping @Sendable (URL) -> Void) {
         self.secrets = secrets
         self.openURL = openURL
         self.timeout = timeout
-        self.session = URLSession(configuration: .ephemeral)
+        if let fetch {
+            self.fetch = fetch
+        } else {
+            let session = URLSession(configuration: .ephemeral)
+            self.fetch = { request in try await session.data(for: request) }
+        }
     }
 
     public func token(pluginID: String, provider: OAuthProvider, forceRefresh: Bool = false) async throws -> String {
@@ -130,7 +138,7 @@ public actor OAuthBroker {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.httpBody = Data(Self.form(fields).utf8)
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await fetch(request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         if let error = json["error"] as? String {
@@ -210,19 +218,14 @@ public actor OAuthBroker {
 }
 
 /// The callback's query, handed from the server thread to the waiting task.
-final class CallbackBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: [String: String]?
+final class CallbackBox: Sendable {
+    private let stored = Mutex<[String: String]?>(nil)
 
     func set(_ value: [String: String]) {
-        lock.lock()
-        if stored == nil { stored = value }
-        lock.unlock()
+        stored.withLock { if $0 == nil { $0 = value } }
     }
 
     var value: [String: String]? {
-        lock.lock()
-        defer { lock.unlock() }
-        return stored
+        stored.withLock { $0 }
     }
 }

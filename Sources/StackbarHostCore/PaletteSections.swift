@@ -1,5 +1,6 @@
 import Foundation
 import StackbarProtocol
+import Synchronization
 
 /// The palette's root list in titled groups, as Raycast draws it: before
 /// anything is typed, your favourites, what you used lately, then commands;
@@ -160,46 +161,46 @@ extension PaletteSection {
 }
 
 /// The palette entries pinned to the top of its root, in the order pinned.
-public final class PaletteFavorites: @unchecked Sendable {
+public final class PaletteFavorites: Sendable {
     private let file: URL?
-    private let lock = NSLock()
-    private var stored: [String] = []
+    private let stored: Mutex<[String]>
 
     public init(file: URL?) {
         self.file = file
-        stored = JSONFile.read(from: file) ?? []
+        self.stored = Mutex(JSONFile.read(from: file) ?? [])
     }
 
-    public var ids: [String] { lock.withLock { stored } }
+    public var ids: [String] { stored.withLock { $0 } }
 
-    public func contains(_ id: String) -> Bool { lock.withLock { stored.contains(id) } }
+    public func contains(_ id: String) -> Bool { stored.withLock { $0.contains(id) } }
 
     /// Pins the entry at the end, or unpins it. True when it is now pinned.
     @discardableResult
     public func toggle(_ id: String) -> Bool {
-        let pinned = lock.withLock { () -> Bool in
+        let (pinned, snapshot) = stored.withLock { stored -> (Bool, [String]) in
             if let index = stored.firstIndex(of: id) {
                 stored.remove(at: index)
-                return false
+                return (false, stored)
             }
             stored.append(id)
-            return true
+            return (true, stored)
         }
-        save()
+        if let file { try? JSONFile.write(snapshot, to: file) }
         return pinned
     }
 
     /// Re-pins plugin `from`'s pinned commands as plugin `to`'s commands with
     /// the same ids, in the same places.
     public func move(pluginID from: String, to: String, carries: (String) -> Bool = { _ in true }) {
-        lock.withLock {
+        let snapshot = stored.withLock { stored -> [String] in
             var seen = Set<String>()
             stored = stored.map { id in
                 PaletteMemory.carried(id, from: from, to: to, carries: carries) ?? id
             }
                 .filter { seen.insert($0).inserted }
+            return stored
         }
-        save()
+        if let file { try? JSONFile.write(snapshot, to: file) }
     }
 
     /// The pinned entries that still exist, in pinned order.
@@ -211,11 +212,6 @@ public final class PaletteFavorites: @unchecked Sendable {
     public static func entries(_ ids: [String], in all: [PaletteIndex.Entry]) -> [PaletteIndex.Entry] {
         let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return ids.compactMap { byID[$0] }
-    }
-
-    private func save() {
-        guard let file else { return }
-        try? JSONFile.write(ids, to: file)
     }
 }
 

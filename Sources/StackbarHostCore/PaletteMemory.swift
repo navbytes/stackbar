@@ -1,5 +1,6 @@
 import Foundation
 import StackbarProtocol
+import Synchronization
 
 /// What the palette has learned about you, behind one interface: how often
 /// and how lately each row was used (`PaletteUsage`), what you picked for
@@ -8,15 +9,14 @@ import StackbarProtocol
 /// Every change goes through here, so a reset, a clear or a plugin handover
 /// reaches all three, and `revision` tells the palette's cache that what it
 /// ranked with has changed.
-public final class PaletteMemory: @unchecked Sendable {
+public final class PaletteMemory: Sendable {
     public let usage: PaletteUsage
     public let picks: PalettePicks
     public let favorites: PaletteFavorites
     /// Snapshots of plugin rows that were pinned or used, to show them
     /// when nothing is typed.
     public let rows: PaletteRememberedRows
-    private let lock = NSLock()
-    private var changes = 0
+    private let changes = Mutex(0)
 
     public init(usage: PaletteUsage, picks: PalettePicks, favorites: PaletteFavorites, rows: PaletteRememberedRows = PaletteRememberedRows(file: nil)) {
         self.usage = usage
@@ -36,7 +36,7 @@ public final class PaletteMemory: @unchecked Sendable {
     /// Bumped by every change that reorders or regroups the root (a reset,
     /// a clear, a pin, a handover). A use or a pick isn't one: the palette
     /// closes on it, and the next query ranks with it.
-    public var revision: Int { lock.withLock { changes } }
+    public var revision: Int { changes.withLock { $0 } }
 
     /// Returns once every use and pick is written, for quitting.
     public func flush() {
@@ -44,7 +44,7 @@ public final class PaletteMemory: @unchecked Sendable {
         picks.flush()
     }
 
-    private func changed() { lock.withLock { changes += 1 } }
+    private func changed() { changes.withLock { $0 += 1 } }
 
     // MARK: - Learning
 

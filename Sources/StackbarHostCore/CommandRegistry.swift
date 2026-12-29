@@ -1,5 +1,6 @@
 import Foundation
 import StackbarProtocol
+import Synchronization
 
 /// Names one command across all plugins: `dev.navbytes.pr-cockpit/search`.
 public struct CommandKey: Hashable, Codable, Sendable, CustomStringConvertible, Comparable {
@@ -43,7 +44,7 @@ public struct CommandKey: Hashable, Codable, Sendable, CustomStringConvertible, 
 /// plugin is restarting or not yet running.
 ///
 /// Thread-safe; `onChange` runs after every change that altered something.
-public final class CommandRegistry: @unchecked Sendable {
+public final class CommandRegistry: Sendable {
     public struct Entry: Codable, Equatable, Sendable {
         public var pluginID: String
         public var pluginName: String
@@ -58,24 +59,34 @@ public final class CommandRegistry: @unchecked Sendable {
         }
     }
 
-    private struct Plugin: Codable {
+    private struct Plugin: Codable, Sendable {
         var name: String
         var commands: [CommandSpec]
     }
 
+    private struct State: Sendable {
+        var plugins: [String: Plugin] = [:]
+        var order: [String] = []
+        var onChange: (@Sendable () -> Void)?
+    }
+
     private let file: URL?
-    private let lock = NSLock()
-    private var plugins: [String: Plugin] = [:]
-    private var order: [String] = []
-    public var onChange: (@Sendable () -> Void)?
+    private let state: Mutex<State>
+
+    public var onChange: (@Sendable () -> Void)? {
+        get { state.withLock { $0.onChange } }
+        set { state.withLock { $0.onChange = newValue } }
+    }
 
     /// `file` nil keeps everything in memory (for tests and `stackbarctl`).
     public init(file: URL?) {
         self.file = file
+        var initial = State()
         if let saved: [String: Plugin] = JSONFile.read(from: file) {
-            plugins = saved
-            order = saved.keys.sorted()
+            initial.plugins = saved
+            initial.order = saved.keys.sorted()
         }
+        self.state = Mutex(initial)
     }
 
     /// The valid commands among `specs` and a line for each one dropped.
@@ -103,66 +114,73 @@ public final class CommandRegistry: @unchecked Sendable {
     @discardableResult
     public func update(pluginID: String, pluginName: String, specs: [CommandSpec]) -> [String] {
         let (valid, problems) = Self.validate(specs)
-        let changed: Bool = lock.withLock {
+        let (changed, snapshot, callback): (Bool, [String: Plugin], (@Sendable () -> Void)?) = state.withLock { state in
             let next = Plugin(name: pluginName, commands: valid)
-            if let current = plugins[pluginID], current.name == next.name, current.commands == next.commands { return false }
-            if plugins[pluginID] == nil { order.append(pluginID) }
-            plugins[pluginID] = next
-            return true
+            if let current = state.plugins[pluginID], current.name == next.name, current.commands == next.commands {
+                return (false, [:], nil)
+            }
+            if state.plugins[pluginID] == nil { state.order.append(pluginID) }
+            state.plugins[pluginID] = next
+            return (true, state.plugins, state.onChange)
         }
-        if changed { save(); onChange?() }
+        if changed {
+            if let file { try? JSONFile.write(snapshot, to: file, encoder: .readable) }
+            callback?()
+        }
         return problems
     }
 
     /// Keeps the plugins in the order the app lists them.
     public func setOrder(_ pluginIDs: [String]) {
-        lock.withLock { order = pluginIDs + order.filter { !pluginIDs.contains($0) } }
+        state.withLock { state in state.order = pluginIDs + state.order.filter { !pluginIDs.contains($0) } }
     }
 
     /// Forgets a plugin (it was uninstalled).
     public func remove(pluginID: String) {
-        let removed: Bool = lock.withLock {
-            order.removeAll { $0 == pluginID }
-            return plugins.removeValue(forKey: pluginID) != nil
+        let (removed, snapshot, callback): (Bool, [String: Plugin], (@Sendable () -> Void)?) = state.withLock { state in
+            state.order.removeAll { $0 == pluginID }
+            let didRemove = state.plugins.removeValue(forKey: pluginID) != nil
+            return (didRemove, didRemove ? state.plugins : [:], state.onChange)
         }
-        if removed { save(); onChange?() }
+        if removed {
+            if let file { try? JSONFile.write(snapshot, to: file, encoder: .readable) }
+            callback?()
+        }
     }
 
     /// Forgets every plugin not in `pluginIDs` (left over from an uninstall
     /// while the app was not running).
     public func retain(only pluginIDs: Set<String>) {
-        let removed: Bool = lock.withLock {
-            let gone = plugins.keys.filter { !pluginIDs.contains($0) }
-            for id in gone { plugins[id] = nil }
-            order.removeAll { !pluginIDs.contains($0) }
-            return !gone.isEmpty
+        let (removed, snapshot, callback): (Bool, [String: Plugin], (@Sendable () -> Void)?) = state.withLock { state in
+            let gone = state.plugins.keys.filter { !pluginIDs.contains($0) }
+            for id in gone { state.plugins[id] = nil }
+            state.order.removeAll { !pluginIDs.contains($0) }
+            return (!gone.isEmpty, !gone.isEmpty ? state.plugins : [:], state.onChange)
         }
-        if removed { save(); onChange?() }
+        if removed {
+            if let file { try? JSONFile.write(snapshot, to: file, encoder: .readable) }
+            callback?()
+        }
     }
 
     public var entries: [Entry] {
-        lock.withLock {
-            order.flatMap { id -> [Entry] in
-                guard let plugin = plugins[id] else { return [] }
+        state.withLock { state in
+            state.order.flatMap { id -> [Entry] in
+                guard let plugin = state.plugins[id] else { return [] }
                 return plugin.commands.map { Entry(pluginID: id, pluginName: plugin.name, spec: $0) }
             }
         }
     }
 
     public func entry(_ key: CommandKey) -> Entry? {
-        lock.withLock {
-            guard let plugin = plugins[key.pluginID], let spec = plugin.commands.first(where: { $0.id == key.commandID }) else { return nil }
+        state.withLock { state in
+            guard let plugin = state.plugins[key.pluginID], let spec = plugin.commands.first(where: { $0.id == key.commandID }) else { return nil }
             return Entry(pluginID: key.pluginID, pluginName: plugin.name, spec: spec)
         }
     }
 
     public func commands(for pluginID: String) -> [CommandSpec] {
-        lock.withLock { plugins[pluginID]?.commands ?? [] }
-    }
-
-    private func save() {
-        guard let file else { return }
-        try? JSONFile.write(lock.withLock { plugins }, to: file, encoder: .readable)
+        state.withLock { $0.plugins[pluginID]?.commands ?? [] }
     }
 }
 

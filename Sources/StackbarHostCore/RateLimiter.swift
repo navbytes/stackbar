@@ -1,12 +1,12 @@
 import Foundation
 import StackbarProtocol
+import Synchronization
 
 /// At most `limit` events per key in a sliding window of `per` seconds.
-final class RateLimiter: @unchecked Sendable {
+final class RateLimiter: Sendable {
     private let limit: Int
     private let window: Double
-    private let lock = NSLock()
-    private var events: [String: [Date]] = [:]
+    private let events = Mutex<[String: [Date]]>([:])
 
     init(limit: Int, per window: Double) {
         self.limit = limit
@@ -23,15 +23,15 @@ final class RateLimiter: @unchecked Sendable {
     }
 
     func allow(_ key: String, now: Date = Date()) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        var recent = (events[key] ?? []).filter { now.timeIntervalSince($0) < window }
-        guard recent.count < limit else {
+        events.withLock { events in
+            var recent = (events[key] ?? []).filter { now.timeIntervalSince($0) < window }
+            guard recent.count < limit else {
+                events[key] = recent
+                return false
+            }
+            recent.append(now)
             events[key] = recent
-            return false
+            return true
         }
-        recent.append(now)
-        events[key] = recent
-        return true
     }
 }

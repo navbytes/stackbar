@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 #if canImport(Security)
 import Security
 #endif
@@ -12,46 +13,39 @@ public protocol SecretStore: Sendable {
 }
 
 /// In memory, for tests and one-off runs.
-public final class MemorySecretStore: SecretStore, @unchecked Sendable {
-    private let lock = NSLock()
-    private var values: [String: String]
+public final class MemorySecretStore: SecretStore, Sendable {
+    private let values: Mutex<[String: String]>
 
-    public init(_ values: [String: String] = [:]) { self.values = values }
+    public init(_ values: [String: String] = [:]) { self.values = Mutex(values) }
 
     public func secret(_ name: String) -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return values[name]
+        values.withLock { $0[name] }
     }
 
     public func setSecret(_ value: String?, for name: String) {
-        lock.lock()
-        values[name] = value
-        lock.unlock()
+        values.withLock { $0[name] = value }
     }
 }
 
 /// A JSON file readable only by the user (0600). For Linux and `stackbarctl`,
 /// where there is no Keychain.
-public final class FileSecretStore: SecretStore, @unchecked Sendable {
+public final class FileSecretStore: SecretStore, Sendable {
     public let file: URL
-    private let lock = NSLock()
+    private let lock = Mutex(())
 
     public init(file: URL) { self.file = file }
 
     public func secret(_ name: String) throws -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return try load()[name]
+        try lock.withLock { _ in try load()[name] }
     }
 
     public func setSecret(_ value: String?, for name: String) throws {
-        lock.lock()
-        defer { lock.unlock() }
-        var values = try load()
-        values[name] = value
-        try JSONFile.write(values, to: file)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        try lock.withLock { _ in
+            var values = try load()
+            values[name] = value
+            try JSONFile.write(values, to: file)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        }
     }
 
     private func load() throws -> [String: String] {

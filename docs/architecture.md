@@ -78,13 +78,24 @@ in `StackbarHostCore` or `StackbarProtocol` so Linux CI tests it.
   - `HostLogger` for diagnostics (inject into core stores/services; do not call
     `HostLog.shared` directly inside core methods).
   - `StoreAuth` passed explicitly into store/index/helper fetches (never re-add
-    global mutable auth state).
+    global mutable auth state), with injectable `PluginIndex.HTTPFetch` and
+    `OAuthBroker.TokenFetch` transports for in-memory testing.
+  - `PluginReadme` as the canonical store README parser (`stackbarctl readme`),
+    feeding `site.json`'s `about` for both the in-app Store and the website.
   - `MCPToolProvider` for MCP servers (`AuthoringTools`, `RuntimeTools`).
   - `RootSearchView` and injectable `now: () -> Date` / `UserDefaults` seams
     for time- and preference-dependent logic (e.g. `CommandResolver.standard(defaults:)`).
-- **No Service Locator cycles in app models.** `AppModel`, `StoreModel`, and
-  `CommandCenter` communicate outward to `AppDelegate`/windows/palette via
-  injected `AppRouter` closures—never through `AppDelegate.shared`.
+- **No Service Locator cycles or custom singletons in app models/views.**
+  `AppModel`, `StoreModel`, `CommandCenter`, `PaletteSession`, `NotificationRouter`,
+  `AlertPresenter`, and Settings/Store/Panel views communicate outward to the app
+  shell via injected `AppRouter` / callbacks—never `AppDelegate.shared` (which is
+  only retained for OS-instantiated `AppIntent` bridges in `CommandIntents.swift`).
+  macOS shell adapters (`HUD`, `AlertPresenter`, `NotificationRouter`, `MacHyperKey`,
+  `MacKeyLayer`, `MacTextExpansion`, `InstalledApps`) are owned by `AppDelegate` or
+  `AppModel`/`MacSystem` rather than `.shared` singletons.
+- **Compiler-checked concurrency.** Prefer Swift 6 `Synchronization.Mutex` over
+  `NSLock` + `@unchecked Sendable` for pure-state thread-safe host types, and
+  prefer Swift Testing (`import Testing`) for new unit tests.
 
 ## 4. Process, Sandbox & Trust Invariants
 

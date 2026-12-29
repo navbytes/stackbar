@@ -1,5 +1,6 @@
 import Foundation
 import StackbarProtocol
+import Synchronization
 
 /// What the user approved each plugin to do: enforced trust.
 ///
@@ -8,7 +9,7 @@ import StackbarProtocol
 /// approved until the user agrees. Host calls outside the approved set fail,
 /// so an update can't quietly start reading a new secret or a new domain.
 /// Removing capabilities never needs approval.
-public final class CapabilityLedger: @unchecked Sendable {
+public final class CapabilityLedger: Sendable {
     public struct Approval: Codable, Equatable, Sendable {
         public var version: String
         public var capabilities: [Capability]
@@ -35,17 +36,16 @@ public final class CapabilityLedger: @unchecked Sendable {
 
     public let file: URL
     public let resolver: CommandResolver
-    private let lock = NSLock()
-    private var approvals: [String: Approval]
+    private let approvals: Mutex<[String: Approval]>
 
     public init(file: URL, resolver: CommandResolver = .standard) {
         self.file = file
         self.resolver = resolver
-        self.approvals = JSONFile.read(from: file, decoder: .ledger) ?? [:]
+        self.approvals = Mutex(JSONFile.read(from: file, decoder: .ledger) ?? [:])
     }
 
     public func approval(for pluginID: String) -> Approval? {
-        lock.withLock { approvals[pluginID] }
+        approvals.withLock { $0[pluginID] }
     }
 
     public func review(_ manifest: Manifest) -> Review {
@@ -91,28 +91,24 @@ public final class CapabilityLedger: @unchecked Sendable {
 
     public func approve(_ manifest: Manifest, at date: Date = Date()) throws {
         let paths = resolver.resolve(all: manifest.runCommands)
-        try lock.withLock {
-            try change(manifest.id, to: Approval(version: manifest.version, capabilities: manifest.capabilities, approvedAt: date, commandPaths: paths.isEmpty ? nil : paths))
+        try approvals.withLock { approvals in
+            try change(&approvals, manifest.id, to: Approval(version: manifest.version, capabilities: manifest.capabilities, approvedAt: date, commandPaths: paths.isEmpty ? nil : paths))
         }
     }
 
     public func revoke(_ pluginID: String) throws {
-        try lock.withLock { try change(pluginID, to: nil) }
+        try approvals.withLock { approvals in try change(&approvals, pluginID, to: nil) }
     }
 
     /// Sets (or removes) one approval and saves; if the save fails the
     /// in-memory ledger goes back as it was, so what runs matches what the
     /// file says. Call with the lock held.
-    private func change(_ pluginID: String, to approval: Approval?) throws {
+    private func change(_ approvals: inout [String: Approval], _ pluginID: String, to approval: Approval?) throws {
         let previous = approvals[pluginID]
         approvals[pluginID] = approval
-        do { try save() } catch {
+        do { try JSONFile.write(approvals, to: file, encoder: .ledger) } catch {
             approvals[pluginID] = previous
             throw error
         }
-    }
-
-    private func save() throws {
-        try JSONFile.write(approvals, to: file, encoder: .ledger)
     }
 }
