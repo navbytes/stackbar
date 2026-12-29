@@ -43,12 +43,16 @@ final class PrebuiltHelperTests: XCTestCase {
             record(kit: "old", protocolVersion: 7),
             record(kit: "k1", protocolVersion: 7),
             record(kit: "newer", protocolVersion: 7),
+            record(kit: "future", protocolVersion: 9),
             record(source: "other", kit: "k2", protocolVersion: 8),
             record(kit: "k2", protocolVersion: 8, arch: "sparc"),
         ])
         XCTAssertEqual(index.match(id: "dev.t.p", sourceDigest: "A1", stackbarKit: "k1", protocolVersion: 7, compatible: false)?.record.stackbarKit, "k1", "digests compare without case")
-        XCTAssertNil(index.match(id: "dev.t.p", sourceDigest: "a1", stackbarKit: "k2", protocolVersion: 8, compatible: true),
-                     "no helper for this source and protocol on this architecture")
+        let fallback = index.match(id: "dev.t.p", sourceDigest: "a1", stackbarKit: "k2", protocolVersion: 8, minimumProtocol: 7, compatible: true)
+        XCTAssertEqual(fallback?.record.stackbarKit, "newer", "falls back to the newest helper for the highest supported older protocol")
+        XCTAssertEqual(fallback?.exact, false)
+        XCTAssertNil(index.match(id: "dev.t.p", sourceDigest: "a1", stackbarKit: "k2", protocolVersion: 8, minimumProtocol: 8, compatible: true),
+                     "respects minimumProtocol floor and ignores newer protocols and other architectures")
         let near = index.match(id: "dev.t.p", sourceDigest: "a1", stackbarKit: "k9", protocolVersion: 7, compatible: true)
         XCTAssertEqual(near?.record.stackbarKit, "newer", "the newest helper for the same protocol")
         XCTAssertEqual(near?.exact, false)
@@ -105,6 +109,18 @@ final class PrebuiltHelperTests: XCTestCase {
         try Data("// a plugin".utf8).write(to: kit.appendingPathComponent("Sources/StackbarKit/Kit.swift"))
         try Data("// a plugin".utf8).write(to: source)
         XCTAssertEqual(try builder.build(source: source).binary, compatible, "another StackbarKit: only the compatible helper fits")
+
+        // Even with a toolchain installed, an unchanged store source reuses a
+        // compatible prebuilt helper instead of triggering a local rebuild.
+        var withToolchain = builder
+        withToolchain.toolchain = true
+        XCTAssertEqual(try withToolchain.build(source: source).binary, compatible)
+
+        // Older supported protocol helpers work too, preferring higher protocol.
+        try FileManager.default.removeItem(at: compatible)
+        let older = try executable(PrebuiltHelpers.compatibleName(sourceDigest: digest, protocolVersion: StackbarProtocolVersion.minimumSupported), in: builder.downloadedHelpers)
+        XCTAssertEqual(try withToolchain.build(source: source).binary, older)
+        XCTAssertTrue(withToolchain.hasPrebuilt(sourceDigest: digest, compatible: true))
     }
 
     func testMissingListsStorePluginsWithNothingToRunForThisStackbarKit() throws {
@@ -125,7 +141,7 @@ final class PrebuiltHelperTests: XCTestCase {
         XCTAssertTrue(builder.hasCachedBuild(source: URL(fileURLWithPath: built.file), code: Data("// built".utf8)))
 
         let missing = PrebuiltHelpers.missing(installed: [helped, built, bare, compatible, gone], builder: builder)
-        XCTAssertEqual(missing.map(\.id), ["dev.t.bare", "dev.t.compatible"], "only an exact helper or a build of its own counts; a missing file is not waited for")
+        XCTAssertEqual(missing.map(\.id), ["dev.t.bare"], "exact, compatible, or locally cached plugins don't block launch; missing files are skipped")
     }
 
     func testSaveNamesTheHelperForWhatItRunsOn() throws {
@@ -134,6 +150,8 @@ final class PrebuiltHelperTests: XCTestCase {
         let file = try PrebuiltHelpers.save(exact, in: directory, stackbarKit: "k1")
         XCTAssertEqual(file.lastPathComponent, "a1-k1")
         XCTAssertTrue(FileManager.default.isExecutableFile(atPath: file.path))
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: directory.appendingPathComponent("a1-p7").path),
+                      "exact helpers also maintain a protocol-keyed link for instant future updates")
         let near = PrebuiltHelpers.Download(record: record(kit: "k0", protocolVersion: 9), binary: binary, exact: false)
         XCTAssertEqual(try PrebuiltHelpers.save(near, in: directory, stackbarKit: "k1").lastPathComponent, "a1-p9")
     }
@@ -222,6 +240,28 @@ final class PrebuiltHelperTests: XCTestCase {
         XCTAssertTrue(builder.hasPrebuilt(sourceDigest: bundle.sourceDigest, compatible: false))
         let again = await PrebuiltHelpers.refresh(installed: installer.installed, catalogs: [catalog], publishers: publishers, builder: builder, toolchain: false)
         XCTAssertEqual(again, [], "already there")
+
+        // With a toolchain, a compatible older-protocol helper is fetched first,
+        // not re-fetched on repeat, and later upgraded once an exact helper lands.
+        let upgradeDir = directory.appendingPathComponent("UpgradeCache")
+        let upgradeBuilder = PluginBuilder(stackbarPackage: kit, cacheRoot: upgradeDir)
+        var olderHelper = HelperRecord(id: manifest.id, version: manifest.version, sourceDigest: bundle.sourceDigest, stackbarKit: "older-kit",
+                                       protocolVersion: StackbarProtocolVersion.minimumSupported, arch: PrebuiltHelpers.arch, url: "helper-bin", sha256: SHA256.hex(binary))
+        try olderHelper.sign(privateKey: key.privateKey)
+        try JSONEncoder().encode(HelperIndex(helpers: [olderHelper])).write(to: store.appendingPathComponent(HelperIndex.fileName))
+
+        let firstPass = await PrebuiltHelpers.refresh(installed: installer.installed, catalogs: [catalog], publishers: publishers, builder: upgradeBuilder, toolchain: true)
+        XCTAssertEqual(firstPass, ["dev.t.p"])
+        XCTAssertTrue(upgradeBuilder.hasPrebuilt(sourceDigest: bundle.sourceDigest, compatible: true))
+        XCTAssertFalse(upgradeBuilder.hasPrebuilt(sourceDigest: bundle.sourceDigest, compatible: false))
+
+        let secondPass = await PrebuiltHelpers.refresh(installed: installer.installed, catalogs: [catalog], publishers: publishers, builder: upgradeBuilder, toolchain: true)
+        XCTAssertEqual(secondPass, [], "compatible helper is already on disk; no duplicate download")
+
+        try JSONEncoder().encode(HelperIndex(helpers: [olderHelper, signed])).write(to: store.appendingPathComponent(HelperIndex.fileName))
+        let exactPass = await PrebuiltHelpers.refresh(installed: installer.installed, catalogs: [catalog], publishers: publishers, builder: upgradeBuilder, toolchain: true)
+        XCTAssertEqual(exactPass, ["dev.t.p"], "silently upgrades to exact helper once published")
+        XCTAssertTrue(upgradeBuilder.hasPrebuilt(sourceDigest: bundle.sourceDigest, compatible: false))
     }
     #endif
 

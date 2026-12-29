@@ -53,6 +53,10 @@ public enum StackbarProtocolVersion {
     /// 33 added keyboard shortcuts on `button` and `tappable` nodes, and
     /// `onFocus` on `TerminalNode` for split-pane focus tracking.
     public static let current = 33
+    /// Oldest helper protocol version this host can still run without
+    /// rebuilding. Wire additions are additive, so helpers from recent
+    /// releases keep working immediately across Stackbar updates.
+    public static let minimumSupported = 30
 }
 
 /// Host → plugin.

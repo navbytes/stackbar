@@ -74,10 +74,10 @@ public struct PluginBuilder: Sendable {
     public var stackbarKit: String { Self.frameworkDigest(stackbarPackage) }
 
     /// Whether this Mac has a prebuilt helper for exactly this source, or
-    /// (with `compatible`) one for this host's protocol.
+    /// (with `compatible`) one speaking a supported protocol version.
     public func hasPrebuilt(sourceDigest: String, compatible: Bool) -> Bool {
         if PrebuiltHelpers.find(PrebuiltHelpers.exactName(sourceDigest: sourceDigest, stackbarKit: stackbarKit), in: prebuiltDirectories) != nil { return true }
-        return compatible && PrebuiltHelpers.find(PrebuiltHelpers.compatibleName(sourceDigest: sourceDigest, protocolVersion: StackbarProtocolVersion.current), in: prebuiltDirectories) != nil
+        return compatible && PrebuiltHelpers.findCompatible(sourceDigest: sourceDigest, in: prebuiltDirectories) != nil
     }
 
     /// A build skipped because its `BuildTicket` was cancelled while it
@@ -123,19 +123,18 @@ public struct PluginBuilder: Sendable {
         }
 
         // A helper the store or the app built from exactly this source and
-        // StackbarKit: the same program, without a slow first build.
+        // StackbarKit, or a compatible protocol helper for the exact same
+        // source: avoids compiling unchanged store plugins on upgrade.
         let sourceDigest = snapshot.sourceDigest
         if usesPrebuilt, let prebuilt = PrebuiltHelpers.find(PrebuiltHelpers.exactName(sourceDigest: sourceDigest, stackbarKit: kit), in: prebuiltDirectories) {
             return Output(binary: prebuilt, cached: true)
         }
+        if usesPrebuilt, let compatible = PrebuiltHelpers.findCompatible(sourceDigest: sourceDigest, in: prebuiltDirectories) {
+            return Output(binary: compatible, cached: true)
+        }
         // No compiler: never run the swift shim, which on a Mac without the
-        // Command Line Tools pops up the system's install dialog. A helper
-        // built for another StackbarKit that speaks this host's protocol is
-        // the next best thing.
+        // Command Line Tools pops up the system's install dialog.
         guard toolchain ?? Self.hasToolchain else {
-            if usesPrebuilt, let compatible = PrebuiltHelpers.find(PrebuiltHelpers.compatibleName(sourceDigest: sourceDigest, protocolVersion: StackbarProtocolVersion.current), in: prebuiltDirectories) {
-                return Output(binary: compatible, cached: true)
-            }
             throw Failure(diagnostics: [], log: Self.noToolchainMessage)
         }
 

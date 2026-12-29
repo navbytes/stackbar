@@ -103,13 +103,16 @@ public struct HelperIndex: Codable, Equatable, Sendable {
     }
 
     /// The helper to use for a plugin's source: one built against exactly
-    /// `stackbarKit`, else (with `compatible`) the one with the same
-    /// protocol whose StackbarKit is listed last, which the publisher
-    /// writes newest last.
-    public func match(id: String, sourceDigest: String, stackbarKit: String, protocolVersion: Int, arch: String = PrebuiltHelpers.arch, compatible: Bool) -> (record: HelperRecord, exact: Bool)? {
+    /// `stackbarKit`, else (with `compatible`) the newest helper speaking the
+    /// highest supported protocol `minimumProtocol...protocolVersion`.
+    public func match(id: String, sourceDigest: String, stackbarKit: String, protocolVersion: Int,
+                      minimumProtocol: Int = 1, arch: String = PrebuiltHelpers.arch, compatible: Bool) -> (record: HelperRecord, exact: Bool)? {
         let candidates = helpers.filter { $0.id == id && $0.sourceDigest.lowercased() == sourceDigest.lowercased() && $0.arch == arch }
         if let exact = candidates.first(where: { $0.stackbarKit == stackbarKit }) { return (exact, true) }
-        guard compatible, let near = candidates.last(where: { $0.protocolVersion == protocolVersion }) else { return nil }
+        guard compatible else { return nil }
+        let eligible = candidates.filter { $0.protocolVersion >= minimumProtocol && $0.protocolVersion <= protocolVersion }
+        guard let bestProtocol = eligible.map(\.protocolVersion).max(),
+              let near = eligible.last(where: { $0.protocolVersion == bestProtocol }) else { return nil }
         return (near, false)
     }
 }
@@ -168,6 +171,20 @@ public enum PrebuiltHelpers {
         directories.lazy.map { $0.appendingPathComponent(name) }.first { FileManager.default.isExecutableFile(atPath: $0.path) }
     }
 
+    /// The highest-protocol compatible executable helper for `sourceDigest` in
+    /// `directories`, searching downward from `maxProtocol` to `minProtocol`.
+    public static func findCompatible(sourceDigest: String, in directories: [URL],
+                                      maxProtocol: Int = StackbarProtocolVersion.current,
+                                      minProtocol: Int = StackbarProtocolVersion.minimumSupported) -> URL? {
+        guard minProtocol <= maxProtocol else { return nil }
+        for version in (minProtocol...maxProtocol).reversed() {
+            if let found = find(compatibleName(sourceDigest: sourceDigest, protocolVersion: version), in: directories) {
+                return found
+            }
+        }
+        return nil
+    }
+
     /// A downloaded, verified helper, ready to save once its source is in place.
     public struct Download: Sendable {
         public var record: HelperRecord
@@ -190,20 +207,26 @@ public enum PrebuiltHelpers {
     ///
     /// With `cache`, a store's `helpers.json` is downloaded once for all the
     /// plugins a pass looks at instead of once for each.
-    public static func fetch(id: String, sourceDigest: String, publicKey: String, indexURL: URL, stackbarKit: String, protocolVersion: Int = StackbarProtocolVersion.current, compatible: Bool, cache: HelperIndexCache? = nil, auth: StoreAuth? = nil) async throws -> Download? {
+    public static func fetch(id: String, sourceDigest: String, publicKey: String, indexURL: URL, stackbarKit: String,
+                             protocolVersion: Int = StackbarProtocolVersion.current,
+                             minimumProtocol: Int = StackbarProtocolVersion.minimumSupported,
+                             compatible: Bool, cache: HelperIndexCache? = nil, auth: StoreAuth? = nil) async throws -> Download? {
         let found: (index: HelperIndex, url: URL)?
         if let cache { found = await cache.fetch(beside: indexURL) } else { found = await HelperIndex.fetch(beside: indexURL, auth: auth) }
         guard let (index, url) = found,
-              let (record, exact) = index.match(id: id, sourceDigest: sourceDigest, stackbarKit: stackbarKit, protocolVersion: protocolVersion, compatible: compatible) else { return nil }
+              let (record, exact) = index.match(id: id, sourceDigest: sourceDigest, stackbarKit: stackbarKit, protocolVersion: protocolVersion, minimumProtocol: minimumProtocol, compatible: compatible) else { return nil }
         return try await download(record, exact: exact, from: url, publicKey: publicKey, auth: auth)
     }
 
     /// Writes a verified helper into `directory`, named for what it runs on
-    /// this Mac: exact for `stackbarKit`, or compatible by protocol.
+    /// this Mac: exact for `stackbarKit`, or compatible by protocol. Exact
+    /// helpers also refresh their protocol-keyed link so future Stackbar
+    /// updates start immediately without re-downloading or rebuilding.
     @discardableResult
     public static func save(_ download: Download, in directory: URL, stackbarKit: String) throws -> URL {
         let record = download.record
-        let name = download.exact && record.stackbarKit == stackbarKit
+        let isExact = download.exact && record.stackbarKit == stackbarKit
+        let name = isExact
             ? exactName(sourceDigest: record.sourceDigest, stackbarKit: stackbarKit)
             : compatibleName(sourceDigest: record.sourceDigest, protocolVersion: record.protocolVersion)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -213,6 +236,11 @@ public enum PrebuiltHelpers {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: temporary.path)
         _ = try? FileManager.default.removeItem(at: file)
         try FileManager.default.moveItem(at: temporary, to: file)
+        if isExact {
+            let compatible = directory.appendingPathComponent(compatibleName(sourceDigest: record.sourceDigest, protocolVersion: record.protocolVersion))
+            _ = try? FileManager.default.removeItem(at: compatible)
+            try? FileManager.default.linkItem(at: file, to: compatible)
+        }
         return file
     }
 
@@ -265,18 +293,20 @@ extension PluginBuilder {
 
 extension PrebuiltHelpers {
     /// The helper to save with a bundle that is about to be installed from
-    /// the store at `indexURL`: an exact one when the store has it, else
-    /// (without a toolchain) one for this host's protocol. Nil when this Mac
-    /// already has one, or can build the plugin itself.
+    /// the store at `indexURL`: an exact one when the store has it, else the
+    /// highest compatible helper for this host's protocol range (even when a
+    /// compiler is present, so store installs and updates avoid slow local
+    /// rebuilds). Nil when this Mac already has a usable helper, or can build
+    /// the plugin itself when no helper exists yet.
     ///
     /// Throws when, without a toolchain, the plugin could not run: there is
     /// no usable helper, so installing it would only break it. An update then
     /// waits until the store has built one.
     public static func prepare(_ bundle: PluginBundle, indexURL: URL, builder: PluginBuilder, toolchain: Bool, auth: StoreAuth? = nil) async throws -> Download? {
-        if builder.hasPrebuilt(sourceDigest: bundle.sourceDigest, compatible: !toolchain) { return nil }
+        if builder.hasPrebuilt(sourceDigest: bundle.sourceDigest, compatible: true) { return nil }
         do {
             if let download = try await fetch(id: bundle.manifest.id, sourceDigest: bundle.sourceDigest, publicKey: bundle.publisher.publicKey,
-                                               indexURL: indexURL, stackbarKit: builder.stackbarKit, compatible: !toolchain, auth: auth) {
+                                               indexURL: indexURL, stackbarKit: builder.stackbarKit, compatible: true, auth: auth) {
                 return download
             }
         } catch {
@@ -289,24 +319,24 @@ extension PrebuiltHelpers {
         return nil
     }
 
-    /// The installed store plugins with neither a helper for exactly this
-    /// StackbarKit nor a build of their own, which is all of them right after
-    /// a Stackbar update. At launch these wait for `refresh` before they
-    /// load, so a Mac that can compile doesn't spend minutes rebuilding what
-    /// the store has prebuilt.
+    /// The installed store plugins with neither a usable prebuilt helper
+    /// (exact or compatible) nor a cached local build. Right after a Stackbar
+    /// update these wait for `refresh` before loading, so even Macs with
+    /// Xcode fetch signed helpers instead of compiling every store plugin.
     public static func missing(installed: [PluginInstaller.Installed], builder: PluginBuilder) -> [PluginInstaller.Installed] {
         installed.filter { record in
             let file = URL(fileURLWithPath: record.file)
             guard let snapshot = try? PluginSource.load(file) else { return false }
-            return !builder.hasPrebuilt(sourceDigest: snapshot.sourceDigest, compatible: false) && !builder.hasCachedBuild(source: file, snapshot: snapshot)
+            return !builder.hasPrebuilt(sourceDigest: snapshot.sourceDigest, compatible: true) && !builder.hasCachedBuild(source: file, snapshot: snapshot)
         }
     }
 
-    /// Fetches the missing helpers for plugins installed from a store, such
-    /// as after a Stackbar update changed StackbarKit. Only for a source that
-    /// is still exactly what was installed, and only signed by the key the
-    /// plugin is pinned to. Returns the ids that got one, and tells `saved`
-    /// about each as it lands.
+    /// Fetches missing helpers for installed store plugins, and silently
+    /// upgrades compatible helpers to exact ones once the store publishes
+    /// helpers for the new `StackbarKit`. Only for a source that is still
+    /// exactly what was installed, and only signed by the key the plugin is
+    /// pinned to. Returns the ids that got one, and tells `saved` about each
+    /// as it lands.
     public static func refresh(installed: [PluginInstaller.Installed], catalogs: [PluginStore.Catalog], publishers: PublisherStore, builder: PluginBuilder, toolchain: Bool,
                                auth: StoreAuth? = nil,
                                saved: @Sendable (PluginInstaller.Installed) async -> Void = { _ in }) async -> [String] {
@@ -319,10 +349,9 @@ extension PrebuiltHelpers {
                   let catalog = catalogs.first(where: { catalog in catalog.index.plugins.contains { $0.id == record.id } }) else { continue }
             let digest = snapshot.sourceDigest
             if builder.hasPrebuilt(sourceDigest: digest, compatible: false) { continue }
-            // Without a compiler, a compatible helper keeps the plugin
-            // running; once there is one, only an exact match is worth a
-            // download.
-            let compatible = !toolchain && !builder.hasPrebuilt(sourceDigest: digest, compatible: true)
+            // Accept a compatible helper if this Mac has none yet; once one is
+            // already on disk, only an exact StackbarKit match is worth a download.
+            let compatible = !builder.hasPrebuilt(sourceDigest: digest, compatible: true)
             guard let download = try? await fetch(id: record.id, sourceDigest: digest, publicKey: publicKey, indexURL: catalog.source.url,
                                                   stackbarKit: stackbarKit, compatible: compatible, cache: cache, auth: auth),
                   (try? save(download, in: builder.downloadedHelpers, stackbarKit: stackbarKit)) != nil else { continue }
