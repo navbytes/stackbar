@@ -6,12 +6,22 @@ import StackbarProtocol
 import StackbarUI
 
 /// Outbound UI and navigation callbacks injected by the app shell (`AppDelegate`),
-/// keeping `AppModel`, `StoreModel`, and `CommandCenter` free of `AppDelegate.shared`.
+/// keeping models, coordinators, and views free of `AppDelegate.shared`.
 @MainActor
 struct AppRouter {
     var routeURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var showPanel: (String) -> Void = { _ in }
+    var showSettings: (SettingsTab?) -> Void = { _ in }
     var showSettingsForPlugin: (PluginController) -> Void = { _ in }
+    var showCommandSettings: (CommandKey) -> Void = { _ in }
+    var showStore: () -> Void = {}
+    var togglePalette: () -> Void = {}
+    var applyPaletteHotKey: () -> Void = {}
+    var updateWindowPresence: () -> Void = {}
+    var syncHyperKey: () -> Void = {}
+    var showHUD: (String, Bool) -> Void = { _, _ in }
+    var showAlert: (HostNotification) -> Void = { _ in }
+    var notify: (HostNotification) -> Void = { _ in }
     var handleWindow: (PluginController, WindowRequest) -> Void = { _, _ in }
     var isPaletteShowing: (CommandKey) -> Bool = { _ in false }
     var hidePalette: () -> Void = {}
@@ -62,6 +72,8 @@ final class AppModel {
     @ObservationIgnored let services: HostServices
     /// Persistent PTY sessions for plugins that render `ViewNode.terminal`.
     @ObservationIgnored let terminals: TerminalSessionManager
+    @ObservationIgnored let keyLayer: MacKeyLayer
+    @ObservationIgnored let textExpansion: MacTextExpansion
     /// Stackbar's own updates (Sparkle, in the release build).
     @ObservationIgnored let updater = Updater()
     /// Commands: the registry, preferences, hotkeys and the runner.
@@ -116,6 +128,10 @@ final class AppModel {
         self.log = log
         let terminals = TerminalSessionManager()
         self.terminals = terminals
+        let keyLayer = MacKeyLayer()
+        let textExpansion = MacTextExpansion()
+        self.keyLayer = keyLayer
+        self.textExpansion = textExpansion
         self.handover = PluginHandover(file: StackbarPaths.dataDirectory.appendingPathComponent("handovers.json"), log: log)
         indexURLs = UserDefaults.standard.stringArray(forKey: "indexURLs") ?? []
         autoUpdatePlugins = UserDefaults.standard.object(forKey: "autoUpdatePlugins") as? Bool ?? true
@@ -137,10 +153,10 @@ final class AppModel {
             storage: StorageStore(directory: StackbarPaths.storageDirectory, writeDelay: 1, log: log),
             secrets: StackbarPaths.defaultSecrets(includeEnvironment: false),
             platform: HostServices.Platform(
-                notify: { note in Task { @MainActor in Platform.notify(note) } },
-                alert: { note in Task { @MainActor in AlertPresenter.shared.show(note) } },
+                notify: { note in Task { @MainActor in bridge.notify(note) } },
+                alert: { note in Task { @MainActor in bridge.alert(note) } },
                 playSound: { sound in Task { @MainActor in NSSound(named: NSSound.Name(sound.rawValue))?.play() } },
-                hud: { message, isError in Task { @MainActor in HUD.shared.show(message, isError: isError) } },
+                hud: { message, isError in Task { @MainActor in bridge.showHUD(message, isError: isError) } },
                 open: { url in Task { @MainActor in bridge.open(url) } },
                 openWith: { url, bundleID in try await Platform.open(url, with: bundleID) },
                 // Every plugin's Copy says so, so none has to: a plugin's own
@@ -148,11 +164,11 @@ final class AppModel {
                 copy: { text in
                     Task { @MainActor in
                         Platform.copy(text)
-                        HUD.shared.show("Copied to Clipboard")
+                        bridge.showHUD("Copied to Clipboard", isError: false)
                     }
                 },
                 secretMissing: { pluginID, name in bridge.routeSecretMissing(pluginID, name) },
-                system: MacSystem(images: Self.clipboardImages),
+                system: MacSystem(images: Self.clipboardImages, keyLayer: keyLayer, textExpansion: textExpansion),
                 approvalNeeded: { pluginID in bridge.reviewAgain(pluginID) },
                 window: { pluginID, request in Task { @MainActor in bridge.handleWindow(pluginID, request) } },
                 terminalSend: { pluginID, session, text in
@@ -185,11 +201,11 @@ final class AppModel {
         commands = CommandCenter(model: self, services: services)
         // A key layer's assign chord (Right ⌘ ⌥ + a letter) runs the
         // plugin's assign command, as a hotkey would.
-        MacKeyLayer.shared.onAssign = { [weak self] key, arguments in
+        keyLayer.onAssign = { [weak self] key, arguments in
             Task { @MainActor in await self?.commands.run(key, arguments: arguments, source: .hotkey) }
         }
         // A typed keyword runs its plugin's command, which pastes.
-        MacTextExpansion.shared.onExpand = { [weak self] key in
+        textExpansion.onExpand = { [weak self] key in
             Task { @MainActor in self?.commands.runFromExpansion(key) }
         }
         store = StoreModel(model: self)
@@ -268,7 +284,7 @@ final class AppModel {
             for controller in running { await remove(controller) }
             let stuck = await installation.withdraw(withdrawn.installed, loaded: running.map(\.source))
             let outcome = stuck.isEmpty ? "is in the Trash" : "could not be moved to the Trash and is still in the plugins folder"
-            Platform.notify(HostNotification(pluginID: withdrawn.installed.id, pluginName: "Stackbar", title: "Removed a withdrawn plugin", body: "\(withdrawn.installed.id) \(withdrawn.installed.version) was withdrawn by its publisher and \(outcome): \(withdrawn.reason)"))
+            router.notify(HostNotification(pluginID: withdrawn.installed.id, pluginName: "Stackbar", title: "Removed a withdrawn plugin", body: "\(withdrawn.installed.id) \(withdrawn.installed.version) was withdrawn by its publisher and \(outcome): \(withdrawn.reason)"))
         }
         guard autoUpdatePlugins else {
             pendingUpdates = review.updates
@@ -472,8 +488,8 @@ final class AppModel {
             let oldName = old?.name ?? oldID
             let carried = moved.isEmpty ? "" : " Your shortcuts and aliases moved over."
             log.write(.info, "\(manifest.name) replaces \(oldName): turned it off, moved \(moved.count) command preferences", plugin: manifest.id)
-            Platform.notify(HostNotification(pluginID: manifest.id, pluginName: "Stackbar", title: "\(manifest.name) replaces \(oldName)",
-                                             body: "\(oldName) is turned off and can be uninstalled from Settings.\(carried)"))
+            router.notify(HostNotification(pluginID: manifest.id, pluginName: "Stackbar", title: "\(manifest.name) replaces \(oldName)",
+                                           body: "\(oldName) is turned off and can be uninstalled from Settings.\(carried)"))
         }
     }
 
@@ -558,7 +574,7 @@ final class AppModel {
     /// a link, a hotkey).
     func openCommand(pluginID: String, target: CommandTarget, source: InvocationSource) {
         guard let entry = commands.registry.entry(CommandKey(pluginID: pluginID, commandID: target.command)) else {
-            HUD.shared.show("\(target.command) is not a command of this plugin", isError: true)
+            router.showHUD("\(target.command) is not a command of this plugin", true)
             return
         }
         commands.start(entry, arguments: target.arguments, source: source)
@@ -716,6 +732,18 @@ final class AppModelBridge: @unchecked Sendable {
     /// A plugin's declared command moved: its approval shows again.
     func reviewAgain(_ pluginID: String) {
         Task { @MainActor in self.model?.controller(for: pluginID)?.reviewAgain() }
+    }
+
+    @MainActor func notify(_ note: HostNotification) {
+        model?.router.notify(note)
+    }
+
+    @MainActor func alert(_ note: HostNotification) {
+        model?.router.showAlert(note)
+    }
+
+    @MainActor func showHUD(_ message: String, isError: Bool) {
+        model?.router.showHUD(message, isError)
     }
 
     @MainActor func open(_ url: URL) {

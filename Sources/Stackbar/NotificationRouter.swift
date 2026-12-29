@@ -11,7 +11,9 @@ import StackbarProtocol
 /// URLs, not the plugin.
 @MainActor
 final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
-    static let shared = NotificationRouter()
+    var onCommand: (String, String, [String: String]) -> Void = { _, _, _ in }
+    var onURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var onShowPanel: (String) -> Void = { _ in }
     private var categories: [String: UNNotificationCategory] = [:]
     /// Category ids, oldest first. A plugin can put changing text in its
     /// button titles, and each set is a category, so only the newest are kept.
@@ -56,21 +58,21 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
         let urls = info["urls"] as? [String] ?? []
         let commands = info["commands"] as? [String] ?? []
         let arguments = info["arguments"] as? [[String: String]] ?? []
-        await MainActor.run { Self.handle(action: action, pluginID: pluginID, urls: urls, commands: commands, arguments: arguments) }
+        await MainActor.run { self.handle(action: action, pluginID: pluginID, urls: urls, commands: commands, arguments: arguments) }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         [.banner, .sound]
     }
 
-    private static func handle(action: String, pluginID: String?, urls: [String], commands: [String], arguments: [[String: String]]) {
+    private func handle(action: String, pluginID: String?, urls: [String], commands: [String], arguments: [[String: String]]) {
         if action.hasPrefix("action-"), let index = Int(action.dropFirst("action-".count)), commands.indices.contains(index), !commands[index].isEmpty, let pluginID {
-            AppDelegate.shared?.runNotificationCommand(pluginID: pluginID, command: commands[index], arguments: arguments.indices.contains(index) ? arguments[index] : [:])
+            onCommand(pluginID, commands[index], arguments.indices.contains(index) ? arguments[index] : [:])
         } else if action.hasPrefix("action-"), let index = Int(action.dropFirst("action-".count)), urls.indices.contains(index) {
             guard let url = URL(string: urls[index]), let scheme = url.scheme?.lowercased(), HostServices.openableSchemes.contains(scheme) else { return }
-            AppDelegate.shared?.route(url)
+            onURL(url)
         } else if action == UNNotificationDefaultActionIdentifier, let pluginID {
-            AppDelegate.shared?.showPanel(pluginID: pluginID)
+            onShowPanel(pluginID)
         }
     }
 }

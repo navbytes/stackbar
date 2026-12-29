@@ -195,7 +195,7 @@ final class CommandCenter {
         let context = context ?? captureContext(for: entry.pluginID)
         switch plan {
         case .refuse(let message):
-            HUD.shared.show(message, isError: true)
+            model?.router.showHUD(message, true)
         case .run where model?.controller(for: entry.pluginID)?.isWaitingForApproval == true:
             // The palette asks for the approval, then runs it.
             model?.router.openInPalette(entry, plan, source, context)
@@ -226,7 +226,7 @@ final class CommandCenter {
         memory.used(key)
         donate(key)
         let outcome = await runner.run(key, arguments: arguments, source: source, context: context)
-        if let message = outcome.message { HUD.shared.show(message, isError: outcome.isError) }
+        if let message = outcome.message { model?.router.showHUD(message, outcome.isError) }
     }
 
     /// A keyword typed in some app (text expansion): starts its command
@@ -298,7 +298,8 @@ final class CommandCenter {
         // few rows: last time's list is for a view the user opened.
         let treeKey = ViewTreeCache.Key(command: key, query: query)
         let placeholder = recordUse ? viewTrees.tree(for: treeKey) : nil
-        let view = CommandViewModel(session: session, entry: entry, supervisor: supervisor, query: query, context: context, placeholder: placeholder) { [weak self] in
+        let view = CommandViewModel(session: session, entry: entry, supervisor: supervisor, query: query, context: context, placeholder: placeholder,
+                                    showHUD: { [weak self] message, isError in self?.model?.router.showHUD(message, isError) }) { [weak self] in
             self?.views[session] = nil
         }
         if recordUse {
@@ -409,6 +410,7 @@ final class CommandViewModel: Identifiable {
     /// What the user was in when the view was opened.
     @ObservationIgnored private let context: InvocationContext?
     @ObservationIgnored private let onClose: () -> Void
+    @ObservationIgnored private let showHUD: (String, Bool) -> Void
     /// Closed: the plugin has dropped the view, so nothing more goes to it.
     var isClosed: Bool { view.isClosed }
     /// Whether an action can reach the plugin now.
@@ -425,11 +427,12 @@ final class CommandViewModel: Identifiable {
     @ObservationIgnored private var confirmExpiry: Task<Void, Never>?
 
     init(session: Int, entry: CommandRegistry.Entry, supervisor: PluginSupervisor, query: CommandQuery, context: InvocationContext? = nil,
-         placeholder: ViewNode? = nil, onClose: @escaping () -> Void) {
+         placeholder: ViewNode? = nil, showHUD: @escaping (String, Bool) -> Void = { _, _ in }, onClose: @escaping () -> Void) {
         id = session
         self.entry = entry
         self.supervisor = supervisor
         self.context = context
+        self.showHUD = showHUD
         self.onClose = onClose
         self.query = query.text
         let arguments = CommandStart.filled(entry.spec, query.arguments)
@@ -466,7 +469,7 @@ final class CommandViewModel: Identifiable {
     @discardableResult
     func perform(_ action: ActionID, _ value: EventValue? = nil) -> Bool {
         if case .armed(let arm) = view.confirm(action) {
-            HUD.shared.show(arm.prompt)
+            showHUD(arm.prompt, false)
             VoiceOver.announce(arm.prompt)
             root = view.shownRoot
             confirmExpiry?.cancel()
@@ -538,7 +541,6 @@ final class CommandViewModel: Identifiable {
 /// A short message near the top of the screen: what a command did.
 @MainActor
 final class HUD {
-    static let shared = HUD()
     private var panel: NSPanel?
     private var hide: Task<Void, Never>?
 

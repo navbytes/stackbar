@@ -516,9 +516,9 @@ struct PaletteView: View {
             if press.key.character == "," {
                 let controller = session.currentPluginID.flatMap { session.model.controller(for: $0) }
                 if let controller, controller.manifest?.surfaces.contains(.settings) == true {
-                    AppDelegate.shared?.showSettings(plugin: controller)
+                    session.model.router.showSettingsForPlugin(controller)
                 } else {
-                    AppDelegate.shared?.showSettings()
+                    session.model.router.showSettings(nil)
                 }
                 return .handled
             }

@@ -333,7 +333,7 @@ final class PluginController: Identifiable {
         let found = trees.first { $0.1?.actions.contains(action) == true }
         let wasArmed = confirmer.arm != nil
         if case .armed(let arm) = confirmer.press(action, surface: found?.0, in: found?.1) {
-            HUD.shared.show(arm.prompt)
+            model?.router.showHUD(arm.prompt, false)
             VoiceOver.announce(arm.prompt)
             scheduleExpiry(arm.deadline)
             armChanged()

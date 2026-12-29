@@ -16,6 +16,9 @@ final class MacSystem: SystemServices, @unchecked Sendable {
     private let lock = NSLock()
     private var assertions: [String: [IOPMAssertionID]] = [:]
     let images: ClipboardImageStore
+    let installedApps = InstalledApps()
+    let keyLayer: MacKeyLayer
+    let textExpansion: MacTextExpansion
     private let store = EKEventStore()
     /// The last app the user was in that wasn't Stackbar: where a paste goes,
     /// and whose menus and context are read when Stackbar itself is
@@ -23,8 +26,10 @@ final class MacSystem: SystemServices, @unchecked Sendable {
     @MainActor private(set) var previousApp: NSRunningApplication?
     @MainActor private var observer: NSObjectProtocol?
 
-    init(images: ClipboardImageStore) {
+    init(images: ClipboardImageStore, keyLayer: MacKeyLayer, textExpansion: MacTextExpansion) {
         self.images = images
+        self.keyLayer = keyLayer
+        self.textExpansion = textExpansion
         Task { @MainActor in self.watchActivations() }
     }
 
@@ -750,7 +755,7 @@ final class MacSystem: SystemServices, @unchecked Sendable {
         let name = nameOrPath.hasSuffix(".app") ? String(nameOrPath.dropLast(4)) : nameOrPath
         // The finding calls' list, rescanned every few minutes, so an app
         // installed since launch is found too.
-        let apps = await InstalledApps.shared.list().filter { $0.kind == .app }
+        let apps = await installedApps.list().filter { $0.kind == .app }
         return apps.first { app in
             app.name.caseInsensitiveCompare(name) == .orderedSame
                 || URL(fileURLWithPath: app.path).deletingPathExtension().lastPathComponent.caseInsensitiveCompare(name) == .orderedSame

@@ -155,7 +155,7 @@ struct PanelFooter: View {
             .accessibilityLabel("Refresh")
             if controller.manifest?.surfaces.contains(.settings) == true {
                 Button {
-                    AppDelegate.shared?.showSettings(plugin: controller)
+                    model.router.showSettingsForPlugin(controller)
                 } label: {
                     Image(systemName: "gearshape")
                 }
@@ -178,10 +178,10 @@ struct PanelFooter: View {
                 }
                 Button("Copy Recent Log") { Platform.copy(controller.logs.joined(separator: "\n")) }
                 Divider()
-                Button("Command Palette") { AppDelegate.shared?.palette.toggle() }
-                Button("Stackbar Settings…") { AppDelegate.shared?.showSettings() }
-                Button("Plugin Store…") { AppDelegate.shared?.showStore() }
-                Button("Check for Updates…") { AppDelegate.shared?.model.updater.checkForUpdates(nil) }
+                Button("Command Palette") { model.router.togglePalette() }
+                Button("Stackbar Settings…") { model.router.showSettings(nil) }
+                Button("Plugin Store…") { model.router.showStore() }
+                Button("Check for Updates…") { model.updater.checkForUpdates(nil) }
                 Button("Report a Problem…") { Platform.reportProblem() }
                 Button("Quit Stackbar") { NSApp.terminate(nil) }
             } label: {

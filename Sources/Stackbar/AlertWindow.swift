@@ -9,19 +9,21 @@ import StackbarProtocol
 /// user picks a button or presses Esc.
 @MainActor
 final class AlertPresenter {
-    static let shared = AlertPresenter()
+    var onRouteURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     private var window: NSWindow?
 
     func show(_ note: HostNotification) {
         window?.orderOut(nil)
         guard let screen = NSScreen.main else { return }
         let window = AlertWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.onCancel = { [weak self] in self?.dismiss() }
         window.level = .screenSaver
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.isOpaque = false
         window.backgroundColor = .clear
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: AlertView(note: note) { [weak self] in self?.dismiss() })
+        let routeURL = onRouteURL
+        window.contentView = NSHostingView(rootView: AlertView(note: note, routeURL: routeURL) { [weak self] in self?.dismiss() })
         window.setFrame(screen.frame, display: true)
         self.window = window
         NSApp.activate()
@@ -35,12 +37,14 @@ final class AlertPresenter {
 }
 
 final class AlertWindow: NSWindow {
+    var onCancel: (() -> Void)?
     override var canBecomeKey: Bool { true }
-    override func cancelOperation(_ sender: Any?) { AlertPresenter.shared.dismiss() }
+    override func cancelOperation(_ sender: Any?) { onCancel?() }
 }
 
 struct AlertView: View {
     let note: HostNotification
+    let routeURL: (URL) -> Void
     let dismiss: () -> Void
 
     var body: some View {
@@ -80,7 +84,7 @@ struct AlertView: View {
 
     private func open(_ action: NotificationAction) {
         guard let url = URL(string: action.url), let scheme = url.scheme?.lowercased(), HostServices.openableSchemes.contains(scheme) else { return }
-        AppDelegate.shared?.route(url)
+        routeURL(url)
     }
 }
 #endif

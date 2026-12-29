@@ -43,7 +43,7 @@ struct SettingsTransferGroup: View {
     private func importFromRaycast(_ key: CommandKey) {
         guard model.commands.registry.entry(key) != nil else {
             model.storeFocus = key.pluginID
-            AppDelegate.shared?.showStore()
+            model.router.showStore()
             return
         }
         Task { await model.commands.run(key, source: .palette) }

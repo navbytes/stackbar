@@ -10,7 +10,7 @@ import StackbarProtocol
 /// build the palette's results from them.
 extension MacSystem {
     func installedApps() async throws -> [InstalledApp] {
-        await InstalledApps.shared.list()
+        await installedApps.list()
     }
 
     func findFiles(_ query: FileQuery) async throws -> [FoundFile] {
@@ -21,8 +21,6 @@ extension MacSystem {
 /// The apps and Settings panes, scanned off the main thread and kept for a
 /// few minutes: a launcher asks on every keystroke.
 actor InstalledApps {
-    static let shared = InstalledApps()
-
     private var cached: [InstalledApp] = []
     private var scannedAt: Date?
 

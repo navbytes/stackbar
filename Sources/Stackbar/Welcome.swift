@@ -11,6 +11,7 @@ import SwiftUI
 /// freeing ⌘Space from Spotlight. In Settings › General and the welcome
 /// window.
 struct PaletteHotKeyPicker: View {
+    var onApply: () -> Void = {}
     @State private var spec = PaletteController.chosenHotKey
     @State private var spotlightHolds = PaletteController.spotlightHoldsCommandSpace
 
@@ -46,7 +47,7 @@ struct PaletteHotKeyPicker: View {
         PaletteController.chosenHotKey = new
         spec = PaletteController.chosenHotKey
         spotlightHolds = PaletteController.spotlightHoldsCommandSpace
-        AppDelegate.shared?.palette.applyHotKey()
+        onApply()
     }
 }
 
@@ -59,13 +60,15 @@ struct WelcomeView: View {
     static let height: CGFloat = 640
 
     let starters: [Manifest]
+    let applyHotKey: () -> Void
     let finish: (_ picked: Set<String>, _ openAtLogin: Bool, _ openPalette: Bool) -> Void
     @State private var picked: Set<String>
     @State private var openAtLogin = true
     @State private var sendCrashReports = false
 
-    init(starters: [Manifest], finish: @escaping (Set<String>, Bool, Bool) -> Void) {
+    init(starters: [Manifest], applyHotKey: @escaping () -> Void = {}, finish: @escaping (Set<String>, Bool, Bool) -> Void) {
         self.starters = starters
+        self.applyHotKey = applyHotKey
         self.finish = finish
         _picked = State(initialValue: Set(starters.map(\.id)).intersection(BundledStore.starterPluginIDs))
     }
@@ -86,7 +89,7 @@ struct WelcomeView: View {
                     }
                     SettingsGroup("Command Palette", footer: "Coming from Spotlight? Use ⌘Space here, and Spotlight can keep ⌥⌘Space: System Settings › Keyboard › Keyboard Shortcuts › Spotlight. Most people coming from Raycast or Alfred use ⌘Space too.") {
                         SettingsRow(title: "Open the palette", caption: "Click to record another hotkey.") {
-                            PaletteHotKeyPicker()
+                            PaletteHotKeyPicker(onApply: applyHotKey)
                         }
                     }
                     if !starters.isEmpty {
@@ -217,14 +220,14 @@ extension AppDelegate {
         window.title = "Welcome to Stackbar"
         window.isReleasedWhenClosed = false
         let starters = model.bundledStore.starters()
-        let view = WelcomeView(starters: starters) { [weak self, weak window] picked, openAtLogin, openPalette in
+        let view = WelcomeView(starters: starters, applyHotKey: { [weak self] in self?.palette.applyHotKey() }) { [weak self, weak window] picked, openAtLogin, openPalette in
             window?.close()
             guard let self else { return }
             if !picked.isEmpty { self.model.installStarters(picked) }
             if openAtLogin {
                 do { try SMAppService.mainApp.register() } catch {
                     // Settings says why when its toggle fails; so does this.
-                    Platform.notify(HostNotification(pluginID: "stackbar", pluginName: "Stackbar", title: "Couldn't turn on Open at Login", body: "Only an installed Stackbar.app can open at login: \(error.localizedDescription)"))
+                    Platform.notify(HostNotification(pluginID: "stackbar", pluginName: "Stackbar", title: "Couldn't turn on Open at Login", body: "Only an installed Stackbar.app can open at login: \(error.localizedDescription)"), router: self.notifications)
                 }
             }
             if openPalette { self.palette.toggle() }

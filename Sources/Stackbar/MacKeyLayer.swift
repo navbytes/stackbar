@@ -12,22 +12,26 @@ extension MacSystem {
     }
 
     func activateApp(_ id: String, launch: Bool) async throws {
-        let outcome = await MainActor.run { MacKeyLayer.shared.perform(launch ? .launchIfNeeded(id) : .activate(id)) }
+        let layer = keyLayer
+        let outcome = await MainActor.run { layer.perform(launch ? .launchIfNeeded(id) : .activate(id)) }
         if let outcome { throw SystemServiceError(outcome) }
     }
 
     func hideApp(_ id: String) async throws {
-        let outcome = await MainActor.run { MacKeyLayer.shared.perform(.hide(id)) }
+        let layer = keyLayer
+        let outcome = await MainActor.run { layer.perform(.hide(id)) }
         if let outcome { throw SystemServiceError(outcome) }
     }
 
     func setKeyLayer(_ layer: KeyLayer?, pluginID: String, pluginName: String) throws -> KeyLayerStatus {
-        try MacKeyLayer.registry.set(layer, pluginID: pluginID, pluginName: pluginName)
-        return Self.onMainThread { MacKeyLayer.shared.sync(prompting: layer != nil); return MacKeyLayer.shared.status(for: pluginID) }
+        let keyLayer = self.keyLayer
+        try keyLayer.registry.set(layer, pluginID: pluginID, pluginName: pluginName)
+        return Self.onMainThread { keyLayer.sync(prompting: layer != nil); return keyLayer.status(for: pluginID) }
     }
 
     func keyLayerStatus(pluginID: String) -> KeyLayerStatus {
-        Self.onMainThread { MacKeyLayer.shared.status(for: pluginID) }
+        let keyLayer = self.keyLayer
+        return Self.onMainThread { keyLayer.status(for: pluginID) }
     }
 
     fileprivate static func onMainThread<T: Sendable>(_ body: @MainActor () -> T) -> T {
@@ -43,9 +47,8 @@ extension MacSystem {
 /// as the fallback. The tap exists only while some plugin has a layer.
 @MainActor
 final class MacKeyLayer {
-    static let shared = MacKeyLayer()
     /// Thread-safe: `HostServices` registers layers from any thread.
-    nonisolated static let registry = KeyLayerRegistry()
+    nonisolated let registry = KeyLayerRegistry()
 
     /// Runs a plugin's assign command (wired to `CommandCenter`).
     var onAssign: ((CommandKey, [String: String]) -> Void)?
@@ -56,7 +59,7 @@ final class MacKeyLayer {
         options: .defaultTap,
         events: [.keyDown, .keyUp, .flagsChanged],
         logTimeoutReenable: true,
-        isWanted: { !MacKeyLayer.registry.isEmpty },
+        isWanted: { [weak self] in !(self?.registry.isEmpty ?? true) },
         onStop: { [weak self] in
             self?.held = []
             self?.swallowed = []
@@ -85,8 +88,8 @@ final class MacKeyLayer {
     }
 
     func status(for pluginID: String) -> KeyLayerStatus {
-        guard Self.registry.registration(for: pluginID) != nil else { return .off }
-        let conflict = Self.registry.conflict(for: pluginID)
+        guard registry.registration(for: pluginID) != nil else { return .off }
+        let conflict = registry.conflict(for: pluginID)
         let trusted = AXIsProcessTrusted()
         let secure = Self.secureInputHolder()
         return KeyLayerStatus(listening: eventTap.isListening && trusted && conflict == nil && secure == nil, needsAccessibility: !trusted, secureInputApp: secure, conflict: conflict)
@@ -106,7 +109,7 @@ final class MacKeyLayer {
             hideOverlay()
             guard !held.isEmpty,
                   let key = NSEvent(cgEvent: event)?.charactersIgnoringModifiers?.lowercased(), !key.isEmpty else { return false }
-            let decision = KeyLayerRouter.route(key: key, held: held, layers: Self.registry.listening, running: Self.running())
+            let decision = KeyLayerRouter.route(key: key, held: held, layers: registry.listening, running: Self.running())
             guard decision != .passThrough else { return false }
             swallowed.insert(event.getIntegerValueField(.keyboardEventKeycode))
             if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 { apply(decision) }
@@ -179,7 +182,7 @@ final class MacKeyLayer {
 
     private func overlayHeldChanged() {
         overlayTask?.cancel()
-        guard held.count == 1, let registration = Self.registry.listening.first(where: { held.contains($0.layer.trigger) }), registration.layer.overlay else {
+        guard held.count == 1, let registration = registry.listening.first(where: { held.contains($0.layer.trigger) }), registration.layer.overlay else {
             hideOverlay()
             return
         }

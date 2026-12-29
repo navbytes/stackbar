@@ -197,11 +197,11 @@ struct GeneralSettings: View {
                 }
                 Toggle("Show in the Dock while a plugin window is open", isOn: $dockIcon)
                     .toggleStyle(TrailingSwitchStyle())
-                    .onChange(of: dockIcon) { AppDelegate.shared?.windows.updatePresence() }
+                    .onChange(of: dockIcon) { model.router.updateWindowPresence() }
             }
             SettingsGroup("Command Palette") {
                 SettingsRow(title: "Open the palette", caption: "Apps, files, sums and every plugin's commands. Click to record another hotkey.") {
-                    PaletteHotKeyPicker()
+                    PaletteHotKeyPicker(onApply: model.router.applyPaletteHotKey)
                 }
                 SettingsRow(title: "Aliases and hotkeys", caption: "Give any command a short alias or its own shortcut.") {
                     Button("Edit…") { model.settingsTab = .commands }
@@ -222,7 +222,7 @@ struct GeneralSettings: View {
             } message: {
                 Text("Results go back to their default order. Recent and frecency start over; favorites and aliases stay.")
             }
-            HyperKeySettings()
+            HyperKeySettings(onSync: model.router.syncHyperKey)
             SpotlightReplacementsSection(model: model)
             MainSearchSection(model: model)
             // What only plugin authors and terminal users change, below
@@ -443,7 +443,7 @@ struct PrivacySettings: View {
                 CrashReportsGroup()
             }
             if model.controllers.contains(where: { $0.manifest?.capabilities.contains(.textExpansion) == true }) {
-                TextExpansionGroup()
+                TextExpansionGroup(textExpansion: model.textExpansion)
             }
             if groups.isEmpty {
                 SettingsGroup {
@@ -1015,16 +1015,23 @@ extension View {
 /// The switch for text expansion and the apps it skips. Plugins register
 /// keywords; this is where the user can stop all of it at once.
 struct TextExpansionGroup: View {
-    @State private var enabled = MacTextExpansion.isEnabled
-    @State private var excluded = MacTextExpansion.excludedApps
+    let textExpansion: MacTextExpansion
+    @State private var enabled: Bool
+    @State private var excluded: [String]
     @State private var tick = 0
 
+    init(textExpansion: MacTextExpansion) {
+        self.textExpansion = textExpansion
+        _enabled = State(initialValue: textExpansion.isEnabled)
+        _excluded = State(initialValue: textExpansion.excludedApps)
+    }
+
     var body: some View {
-        let summary = MacTextExpansion.shared.summary
+        let summary = textExpansion.summary
         SettingsGroup("Text Expansion", footer: "Stackbar watches what you type only for the keywords plugins set up, keeps the last few characters in memory and nothing else, and never in password fields. Plugins never see your typing.") {
             Toggle("Expand keywords as you type", isOn: $enabled)
                 .toggleStyle(TrailingSwitchStyle())
-                .onChange(of: enabled) { _, on in MacTextExpansion.isEnabled = on; tick += 1 }
+                .onChange(of: enabled) { _, on in textExpansion.isEnabled = on; tick += 1 }
             if enabled {
                 SettingsRow(symbol: Self.symbol(summary), color: Self.color(summary), title: Self.title(summary), caption: Self.caption(summary)) {
                     if summary.needsAccessibility {
@@ -1048,7 +1055,7 @@ struct TextExpansionGroup: View {
 
     private func set(_ apps: [String]) {
         excluded = apps
-        MacTextExpansion.excludedApps = apps
+        textExpansion.excludedApps = apps
     }
 
     private func chooseApp() {
