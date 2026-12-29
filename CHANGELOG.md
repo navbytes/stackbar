@@ -3,6 +3,13 @@
 Each release's section is its release notes on GitHub and in the update
 window. Write for people who use Stackbar, not for the code.
 
+## 0.90.0-beta.2
+
+### Added
+- **Multi-file folder plugins.** Plugins can now live in a folder with a `Plugin.swift` entry file and as many additional `.swift` files and subfolders as needed, alongside existing single-file `.swift` plugins. Editing any file inside a plugin folder live-reloads it automatically, and upgrading a plugin from a single file to a folder preserves all settings, approvals and saved data.
+- **Bundled `Resources/` for plugins.** Folder plugins can include read-only data and assets in `Resources/` (up to 1 MiB per file, 4 MiB total) and read them with `Stackbar.resource(_:)`, `Stackbar.resourceText(_:)` and `Stackbar.resourceJSON(_:from:)`. Resources are embedded into the compiled helper so plugins stay sandboxed with no filesystem permissions.
+- **Folder plugin bundles and CLI/MCP support.** `.stackbarplugin` format 2 signs and verifies multi-file plugins and resources, and `stackbarctl` (`new --folder`, `build`, `digest`, `sign`, `render`, `helper`) plus the MCP authoring server work with both single-file and folder plugins.
+
 ## 0.90.0-beta.1
 
 ### Highlights
