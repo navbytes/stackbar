@@ -34,7 +34,7 @@ flowchart LR
 ## 2. Ubiquitous Language
 
 ### Packaging & Execution
-- **Plugin** (`StackbarPlugin`): User-installed Swift program built against `StackbarKit`. Exists on disk as either a **single-file plugin** (`<Name>.swift`, bundle format 1) or a **folder plugin** (`Plugin.swift` + sibling `.swift` files + optional `Resources/`, bundle format 2).
+- **Plugin** (`StackbarPlugin`): User-installed Swift program built against `StackbarKit`. Exists on disk as either a **single-file plugin** (`<Name>.swift`, bundle format 1) or a **folder plugin** (`Plugin.swift` + sibling `.swift` files + optional `Resources/` read via `PluginResources`, bundle format 2).
 - **Helper**: The compiled executable binary spawned for a plugin. *Not to be confused with* the plugin source or bundle.
 - **Prebuilt Helper** (`HelperRecord`, `PrebuiltHelpers`): Publisher-signed helper binary listed in a store's `helpers.json`, allowing Macs without Xcode/CLT to run plugins without compiling locally.
 - **Bundle** (`PluginBundle`): A signed `.stackbarplugin` archive containing source, manifest, publisher key, and Ed25519 signature.
@@ -53,6 +53,7 @@ flowchart LR
 - **View Tree** (`ViewNode`): Serializable UI tree sent from helper to host over NDJSON and rendered natively by `StackbarUI`.
 - **Action** (`ActionID`, `ActionRef`): An interactive control callback inside a `ViewNode` (button, toggle, row). *Not to be confused with* a **Command** (top-level palette/hotkey entry point).
 - **Confirmation Arming** (`ActionConfirmer`): Host-managed "press again to confirm" state machine for `.critical` actions with `confirm:`.
+- **Embedded Terminal** (`TerminalNode`, `TerminalSessionManager`): Persistent `SwiftTerm` PTY session embedded inside a plugin's surface (gated by `.terminal`) and controlled via `terminalSend`/`terminalClose` host calls. *Not to be confused with* `openInTerminal`, which launches an external terminal app.
 
 ### Commands & Palette
 - **Command** (`CommandSpec`, `CommandKey`): Top-level invocable capability declared by a plugin — either `.run` (executes and returns a `CommandResult`) or `.view` (opens an interactive view inside the palette).

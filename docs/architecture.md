@@ -71,6 +71,8 @@ in `StackbarHostCore` or `StackbarProtocol` so Linux CI tests it.
   calls to the matching narrow port—or a new port—rather than growing a
   monolithic protocol.
 - **Use explicit secondary ports for infrastructure:**
+  - `HostServices.Platform` for UI/shell side effects (notifications, alerts,
+    HUD, URL opening, plugin windows, embedded terminal `terminalSend`/`terminalClose`).
   - `SecretStore` for credentials (`KeychainSecretStore`, `FileSecretStore`,
     `MemorySecretStore`, `EnvironmentSecretStore`).
   - `HostLogger` for diagnostics (inject into core stores/services; do not call
