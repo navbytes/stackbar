@@ -28,11 +28,13 @@ MyApp/
     presets.json
 ```
 
-- Do not name any file `main.swift` (Swift forbids combining `main.swift` with `@main`).
+- Do not add a `Package.swift` or name any file `main.swift` (Swift forbids combining `main.swift` with `@main`).
+- When moving protocol surfaces (`menuBar`, `panel`, `window`, `widget`, `settings`, `commands`, `tools`) into `extension` files, keep `@ViewBuilder`, `@CommandBuilder` or `@ToolBuilder` on those members so Swift infers result builders across files.
 - Read bundled files from `Resources/` with `Stackbar.resource("presets.json")`,
   `Stackbar.resourceText("prompt.txt")`, `try Stackbar.resourceJSON(MyType.self, from: "presets.json")`,
   and `Stackbar.resourcePaths`. Resources are embedded into the compiled helper,
   so no extra capabilities or filesystem access are needed.
+- Published folder plugins (`.stackbarplugin` format 2) require `minimumStackbar: "0.90.0"` or later.
 
 ## Shape
 
@@ -636,7 +638,7 @@ shows, `--wait <seconds>` for a clock to move. The store plays it as a demo.
 
 ## Loop
 
-1. `stackbar_new` (or write the file), then `stackbar_build`: fix every diagnostic.
+1. `stackbar_new` (pass a `.swift` path for a single file, or a folder path with no extension for a folder plugin with `Plugin.swift`), then `stackbar_build`: fix every diagnostic (errors map back to `<pluginDir>/<relativePath>`).
 2. `stackbar_render` (text, or png on a Mac) and read the action ids.
 3. `stackbar_send_event` with an id, render again; `stackbar_call_tool` for tools.
    Commands: `stackbar_list_commands`, `stackbar_run_command`, and
@@ -644,11 +646,13 @@ shows, `--wait <seconds>` for a clock to move. The store plays it as a demo.
    a form's value is an object of its fields).
 4. `stackbar_logs` when something is off. Stray `print` goes to the log.
 
-From a terminal: `stackbarctl build|render|manifest <file.swift>`
-(`manifest <file> --json` prints `{manifest, problems, publishingProblems}` for scripts),
-`stackbarctl render <file> --event <id>`, `stackbarctl commands <file>`,
-`stackbarctl run <file> <command> --arg name=value`,
-`stackbarctl render <file> --command <id> --query <text>`. Outside the app the clipboard, battery
+From a terminal (pass either `<file.swift>` or `<plugin-dir>` as `<plugin>`):
+`stackbarctl new <plugin> [--folder]`,
+`stackbarctl build|render|manifest|digest <plugin>`
+(`manifest <plugin> --json` prints `{manifest, problems, publishingProblems}` for scripts),
+`stackbarctl render <plugin> --event <id>`, `stackbarctl commands <plugin>`,
+`stackbarctl run <plugin> <command> --arg name=value`,
+`stackbarctl render <plugin> --command <id> --query <text>`. Outside the app the clipboard, battery
 and calendar are simulated: `stackbarctl render <file> --copy "text"` (or the
 `stackbar_simulate_copy` tool) pretends the user copied something, and
 `STACKBAR_CALENDAR=events.json` sets the calendar (a sample day otherwise).

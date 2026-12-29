@@ -9,8 +9,9 @@ tools over MCP.
 
 Stackbar is free and open source (MIT), needs no account, and is pure Swift
 with Liquid Glass. Each plugin runs sandboxed in its own process and asks for
-what it needs before it runs. A plugin is one `.swift` file that you, or your
-coding agent, can write in minutes.
+what it needs before it runs. Start with one `.swift` file for quick utilities,
+or grow into a multi-file plugin folder (`Plugin.swift` + sibling `.swift`
+files + bundled `Resources/`) when you or your coding agent build a larger app.
 
 - **Palette:** frecency ranking, aliases, a hotkey per command, ⌘K actions,
   favorites, fallbacks such as web search, grids and a preview pane.

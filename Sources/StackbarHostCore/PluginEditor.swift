@@ -146,25 +146,42 @@ public enum AgentNotes {
         \(marker)
         # Stackbar plugins
 
-        Each `.swift` file in this folder is one Stackbar plugin: a single Swift file that
-        imports StackbarKit. Stackbar rebuilds a plugin when its file is saved.
+        Each `.swift` file or plugin folder (containing `Plugin.swift`) in this
+        directory is one Stackbar plugin importing StackbarKit. Stackbar
+        rebuilds a plugin automatically whenever any `.swift` file or
+        `Resources/` file inside it is saved.
+
+        ## Single file vs. folder plugin
+
+        - **Small plugin:** one `<Name>.swift` file in this directory.
+        - **Complex plugin / multi-view app:** a `<Name>/` folder containing:
+          - `Plugin.swift` — entry point with `@main` and `static let manifest`
+          - any additional `.swift` files and subfolders (`Models.swift`, `Views/BoardView.swift`, …)
+          - optional `Resources/` folder for read-only data/assets (1 MiB/file, 4 MiB total), read via `Stackbar.resource(_:)`, `Stackbar.resourceText(_:)`, `Stackbar.resourceJSON(_:from:)` and `Stackbar.resourcePaths`
+
+        When splitting protocol requirements (`menuBar`, `panel`, `window`,
+        `widget`, `settings`, `commands`, `tools`) into `extension` files, keep
+        `@ViewBuilder`, `@CommandBuilder` or `@ToolBuilder` on those members.
 
         ## Before you change a plugin
 
         Read the authoring guide. It is the whole API: manifest, views, storage,
-        commands, capabilities.
+        commands, capabilities, folder layout and bundled resources.
 
         - With Stackbar's MCP server connected, call `stackbar_docs`.
         - Otherwise run: `\(tool) docs`
 
         ## Check every change
 
+        Pass either `<Plugin>.swift` or `<Plugin>/` as `<plugin>`:
+
         | Step | Command line | MCP tool |
         | --- | --- | --- |
-        | Build | `\(tool) build <Plugin>.swift` | `stackbar_build` |
-        | Render a surface | `\(tool) render <Plugin>.swift --surface panel` | `stackbar_render` |
-        | Press a button | `\(tool) render <Plugin>.swift --event <action-id>` | `stackbar_send_event` |
-        | Run a command | `\(tool) run <Plugin>.swift <command>` | `stackbar_run_command` |
+        | Create | `\(tool) new <Plugin.swift \\| Plugin/> [--folder]` | `stackbar_new` |
+        | Build | `\(tool) build <plugin>` | `stackbar_build` |
+        | Render a surface | `\(tool) render <plugin> --surface panel` | `stackbar_render` |
+        | Press a button | `\(tool) render <plugin> --event <action-id>` | `stackbar_send_event` |
+        | Run a command | `\(tool) run <plugin> <command>` | `stackbar_run_command` |
 
         Surfaces are `menuBar`, `panel`, `window` and `widget`. `\(tool)` with no
         arguments lists every option.
@@ -174,8 +191,9 @@ public enum AgentNotes {
 
         ## Rules
 
-        - Keep a plugin to its one `.swift` file; don't add a Package.swift or other files.
-        - Don't change the manifest `id`: it keys the plugin's saved data and approvals.
+        - Do not add a `Package.swift` (Stackbar compiles every plugin against its shared `StackbarKit` workspace) or a `main.swift` (Swift forbids combining `main.swift` with `@main`).
+        - Keep non-Swift data/assets inside `Resources/` in a folder plugin.
+        - Don't change the manifest `id`: it keys the plugin's saved data and approvals (upgrading a plugin from `<Name>.swift` to `<Name>/Plugin.swift` with the same `id` preserves everything).
         - Ask before adding capabilities (network hosts, files, secrets): the user approves each one.
         - Build and render after every change, and fix what they report before you stop.
 

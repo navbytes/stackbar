@@ -22,16 +22,17 @@ app with the same sandbox and approvals as a click.
 
 ## An agent that writes plugins
 
-`stackbarctl mcp` is an authoring server: an agent can scaffold a plugin,
-build it, render each surface as text, press its buttons and read the logs,
-without the app open. The [plugin reference](/docs/authoring/) is the same
-text the server serves, and is also at [/llms.txt](/llms.txt).
+`stackbarctl mcp` is an authoring server: an agent can scaffold a single-file
+or multi-file folder plugin (`stackbar_new`), build it, render each surface as
+text, press its buttons and read the logs, without the app open. The [plugin
+reference](/docs/authoring/) is the same text the server serves, and is also at
+[/llms.txt](/llms.txt).
 
 ## Editing a plugin with your coding agent
 
 A plugin's ⋯ menu has **Edit with …**, which opens a coding agent in the
-plugins folder, in the terminal you chose in Settings › General. Pick the
-agent in Settings › Agents › Edit Plugins With:
+plugins folder (or directly inside a folder plugin), in the terminal you chose
+in Settings › General. Pick the agent in Settings › Agents › Edit Plugins With:
 
 | Agent | What Stackbar does |
 | --- | --- |
