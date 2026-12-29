@@ -4,6 +4,19 @@ import Observation
 import StackbarHostCore
 import StackbarProtocol
 
+/// Outbound UI and navigation callbacks injected by the app shell (`AppDelegate`),
+/// keeping `AppModel`, `StoreModel`, and `CommandCenter` free of `AppDelegate.shared`.
+@MainActor
+struct AppRouter {
+    var routeURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    var showPanel: (String) -> Void = { _ in }
+    var showSettingsForPlugin: (PluginController) -> Void = { _ in }
+    var handleWindow: (PluginController, WindowRequest) -> Void = { _, _ in }
+    var isPaletteShowing: (CommandKey) -> Bool = { _ in false }
+    var hidePalette: () -> Void = {}
+    var openInPalette: (CommandRegistry.Entry, CommandStart.Plan, InvocationSource, InvocationContext?) -> Void = { _, _, _, _ in }
+}
+
 /// The app's state: the plugins, the services they share, and the things
 /// that span plugins (palette, agent gateway, widgets, store).
 @MainActor
@@ -43,9 +56,11 @@ final class AppModel {
         }
     }
 
+    @ObservationIgnored let log: any HostLogger
+    @ObservationIgnored var router: AppRouter
     @ObservationIgnored let services: HostServices
     /// Persistent PTY sessions for plugins that render `ViewNode.terminal`.
-    @ObservationIgnored let terminals = TerminalSessionManager()
+    @ObservationIgnored let terminals: TerminalSessionManager
     /// Stackbar's own updates (Sparkle, in the release build).
     @ObservationIgnored let updater = Updater()
     /// Commands: the registry, preferences, hotkeys and the runner.
@@ -57,7 +72,7 @@ final class AppModel {
     /// Which plugins are turned off, by id.
     @ObservationIgnored let switches = PluginSwitches()
     /// Plugins taken over by one that `replaces` them.
-    @ObservationIgnored let handover = PluginHandover(file: StackbarPaths.dataDirectory.appendingPathComponent("handovers.json"))
+    @ObservationIgnored let handover: PluginHandover
     @ObservationIgnored let installer = PluginInstaller(pluginsDirectory: StackbarPaths.pluginsDirectory, publishers: PublisherStore(file: StackbarPaths.publishersFile), recordFile: StackbarPaths.dataDirectory.appendingPathComponent("installed.json"))
     @ObservationIgnored let builder = PluginBuilder(stackbarPackage: StackbarPaths.stackbarPackage(), cacheRoot: StackbarPaths.buildCache)
     /// Installing, updating and removing plugins, the same way from the
@@ -96,7 +111,12 @@ final class AppModel {
         return { id in store.data(for: id) }
     }
 
-    init() {
+    init(router: AppRouter = AppRouter(), log: any HostLogger = HostLog.shared) {
+        self.router = router
+        self.log = log
+        let terminals = TerminalSessionManager()
+        self.terminals = terminals
+        self.handover = PluginHandover(file: StackbarPaths.dataDirectory.appendingPathComponent("handovers.json"), log: log)
         indexURLs = UserDefaults.standard.stringArray(forKey: "indexURLs") ?? []
         autoUpdatePlugins = UserDefaults.standard.object(forKey: "autoUpdatePlugins") as? Bool ?? true
         pluginEditor = UserDefaults.standard.string(forKey: PluginEditor.defaultsKey).flatMap(PluginEditor.init(rawValue:)) ?? .claudeCode
@@ -108,24 +128,20 @@ final class AppModel {
             UserDefaults.standard.set(UserDefaults.standard.bool(forKey: WelcomeView.seenKey), forKey: "agentGateway")
         }
         agentGatewayEnabled = UserDefaults.standard.bool(forKey: "agentGateway")
-        let secretRouter = SecretRouter()
+        let bridge = AppModelBridge()
         let ledger = CapabilityLedger(file: StackbarPaths.ledgerFile)
         self.ledger = ledger
         services = HostServices(
             // Saves are written a second after a plugin's last one; quitting
             // and stopping a plugin write what is waiting.
-            storage: StorageStore(directory: StackbarPaths.storageDirectory, writeDelay: 1),
+            storage: StorageStore(directory: StackbarPaths.storageDirectory, writeDelay: 1, log: log),
             secrets: StackbarPaths.defaultSecrets(includeEnvironment: false),
             platform: HostServices.Platform(
                 notify: { note in Task { @MainActor in Platform.notify(note) } },
                 alert: { note in Task { @MainActor in AlertPresenter.shared.show(note) } },
                 playSound: { sound in Task { @MainActor in NSSound(named: NSSound.Name(sound.rawValue))?.play() } },
                 hud: { message, isError in Task { @MainActor in HUD.shared.show(message, isError: isError) } },
-                open: { url in
-                    Task { @MainActor in
-                        if let app = AppDelegate.shared { app.route(url) } else { NSWorkspace.shared.open(url) }
-                    }
-                },
+                open: { url in Task { @MainActor in bridge.open(url) } },
                 openWith: { url, bundleID in try await Platform.open(url, with: bundleID) },
                 // Every plugin's Copy says so, so none has to: a plugin's own
                 // HUD after it replaces this one.
@@ -135,32 +151,26 @@ final class AppModel {
                         HUD.shared.show("Copied to Clipboard")
                     }
                 },
-                secretMissing: { pluginID, name in secretRouter.route(pluginID, name) },
+                secretMissing: { pluginID, name in bridge.routeSecretMissing(pluginID, name) },
                 system: MacSystem(images: Self.clipboardImages),
-                approvalNeeded: { pluginID in secretRouter.reviewAgain(pluginID) },
-                window: { pluginID, request in
-                    Task { @MainActor in
-                        guard let app = AppDelegate.shared, let controller = app.model.controller(for: pluginID) else { return }
-                        app.windows.handle(request, for: controller)
-                    }
-                },
+                approvalNeeded: { pluginID in bridge.reviewAgain(pluginID) },
+                window: { pluginID, request in Task { @MainActor in bridge.handleWindow(pluginID, request) } },
                 terminalSend: { pluginID, session, text in
                     try await MainActor.run {
-                        guard let app = AppDelegate.shared else { throw SystemServiceError("Stackbar is not ready") }
-                        try app.model.terminals.send(pluginID: pluginID, session: session, text: text)
+                        try terminals.send(pluginID: pluginID, session: session, text: text)
                     }
                 },
                 terminalClose: { pluginID, session in
                     Task { @MainActor in
-                        AppDelegate.shared?.model.terminals.close(pluginID: pluginID, session: session)
+                        terminals.close(pluginID: pluginID, session: session)
                     }
                 }
             ),
-            runs: CommandRunGate(root: StackbarPaths.runDirectory) { pluginID, line in HostLog.shared.write(.info, line, plugin: pluginID) },
+            runs: CommandRunGate(root: StackbarPaths.runDirectory) { pluginID, line in log.write(.info, line, plugin: pluginID) },
             approvedCommands: { ledger.approvedCommandPaths(for: $0) },
             folderGrants: Self.folderGrants
         )
-        secretRouter.model = self
+        bridge.model = self
         // A folder removed in Settings (or added): the plugin looks again.
         Self.folderGrants.observe { [weak self] pluginID in
             Task { @MainActor in
@@ -170,6 +180,7 @@ final class AppModel {
         }
         installation = PluginInstallation(installer: installer, ledger: ledger, switches: switches, storage: services.storage, secrets: services.secrets,
                                           helpers: .init(directory: builder.downloadedHelpers, stackbarKit: builder.stackbarKit),
+                                          log: log,
                                           trash: { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) })
         commands = CommandCenter(model: self, services: services)
         // A key layer's assign chord (Right ⌘ ⌥ + a letter) runs the
@@ -229,10 +240,15 @@ final class AppModel {
 
     // MARK: - Store
 
-    /// The indexes the store reads: the official one first.
+    /// The configured store sources (pure; reads no Keychain secrets).
     var storeSources: [PluginStore.Source] {
+        PluginStore.sources(userURLs: indexURLs)
+    }
+
+    /// The configured store sources paired with their resolved `StoreAuth` tokens.
+    var storeConfiguration: (sources: [PluginStore.Source], auth: StoreAuth) {
         let secrets = services.secrets
-        return PluginStore.sources(userURLs: indexURLs) { name in try? secrets.secret(name) }
+        return PluginStore.resolveSources(userURLs: indexURLs) { name in try? secrets.secret(name) }
     }
 
     /// Compares plugins installed from a store with the indexes: installs
@@ -242,8 +258,9 @@ final class AppModel {
         refreshInstalled()
         let installed = installer.installed
         guard !installed.isEmpty else { return }
-        let (catalogs, _) = await PluginStore.load(storeSources)
-        await refreshHelpers(installed: installed, catalogs: catalogs)
+        let config = storeConfiguration
+        let (catalogs, _) = await PluginStore.load(config.sources, auth: config.auth)
+        await refreshHelpers(installed: installed, catalogs: catalogs, auth: config.auth)
         let publishers = installer.publishers
         let review = PluginStore.review(catalogs, installed: installed, isPinned: { publishers.publisher(for: $0) != nil })
         for withdrawn in review.withdrawn {
@@ -259,19 +276,20 @@ final class AppModel {
         }
         var remaining: [PluginStore.Update] = []
         for update in review.updates {
-            if (try? await installUpdate(update)) == nil { remaining.append(update) }
+            if (try? await installUpdate(update, auth: config.auth)) == nil { remaining.append(update) }
         }
         pendingUpdates = remaining
     }
 
     /// Downloads, verifies and writes a newer version; the folder watcher
     /// then reloads the plugin.
-    func installUpdate(_ update: PluginStore.Update) async throws {
-        let bundle = try await PluginIndex.bundle(for: update.entry, indexURL: update.indexURL)
+    func installUpdate(_ update: PluginStore.Update, auth: StoreAuth? = nil) async throws {
+        let auth = auth ?? storeConfiguration.auth
+        let bundle = try await PluginIndex.bundle(for: update.entry, indexURL: update.indexURL, auth: auth)
         guard bundle.manifest.id == update.entry.id else { throw PluginBundle.BundleError.manifestMismatch }
         // Verified before the helper, which can be up to 64 MB, is fetched.
         try bundle.verify()
-        let helper = try await prebuiltHelper(for: bundle, indexURL: update.indexURL)
+        let helper = try await prebuiltHelper(for: bundle, indexURL: update.indexURL, auth: auth)
         let file = try installation.install(bundle, helper: helper)
         await reloadOrReplace(pluginID: update.entry.id, at: file)
         pendingUpdates.removeAll { $0.entry.id == update.entry.id }
@@ -298,20 +316,21 @@ final class AppModel {
     /// The prebuilt helper to install with a store bundle. Throws when this
     /// Mac can't build the plugin and the store has no helper for it yet, so
     /// an update waits rather than breaking a plugin that runs.
-    func prebuiltHelper(for bundle: PluginBundle, indexURL: URL) async throws -> PrebuiltHelpers.Download? {
+    func prebuiltHelper(for bundle: PluginBundle, indexURL: URL, auth: StoreAuth? = nil) async throws -> PrebuiltHelpers.Download? {
+        let auth = auth ?? storeConfiguration.auth
         let builder = builder
         let toolchain = await Task.detached { PluginBuilder.hasToolchain }.value
-        return try await PrebuiltHelpers.prepare(bundle, indexURL: indexURL, builder: builder, toolchain: toolchain)
+        return try await PrebuiltHelpers.prepare(bundle, indexURL: indexURL, builder: builder, toolchain: toolchain, auth: auth)
     }
 
     /// Fetches helpers that installed store plugins are missing (after a
     /// Stackbar update, or one installed before helpers existed) and restarts
     /// a plugin that failed for want of one.
-    private func refreshHelpers(installed: [PluginInstaller.Installed], catalogs: [PluginStore.Catalog]) async {
+    private func refreshHelpers(installed: [PluginInstaller.Installed], catalogs: [PluginStore.Catalog], auth: StoreAuth) async {
         let builder = builder
         let publishers = installer.publishers
         let toolchain = await Task.detached { PluginBuilder.hasToolchain }.value
-        let refreshed = await PrebuiltHelpers.refresh(installed: installed, catalogs: catalogs, publishers: publishers, builder: builder, toolchain: toolchain)
+        let refreshed = await PrebuiltHelpers.refresh(installed: installed, catalogs: catalogs, publishers: publishers, builder: builder, toolchain: toolchain, auth: auth)
         for id in refreshed {
             if let controller = controller(for: id), case .failed = controller.state { controller.reload() }
         }
@@ -324,11 +343,12 @@ final class AppModel {
     private func loadAfterFetchingHelpers(_ waiting: [PluginInstaller.Installed], limit: Duration = .seconds(90)) async {
         guard !waiting.isEmpty else { return }
         let fetch = Task {
-            let (catalogs, _) = await PluginStore.load(storeSources)
+            let config = storeConfiguration
+            let (catalogs, _) = await PluginStore.load(config.sources, auth: config.auth)
             let builder = builder
             let publishers = installer.publishers
             let toolchain = await Task.detached { PluginBuilder.hasToolchain }.value
-            _ = await PrebuiltHelpers.refresh(installed: waiting, catalogs: catalogs, publishers: publishers, builder: builder, toolchain: toolchain) { record in
+            _ = await PrebuiltHelpers.refresh(installed: waiting, catalogs: catalogs, publishers: publishers, builder: builder, toolchain: toolchain, auth: config.auth) { record in
                 await self.add(URL(fileURLWithPath: record.file))
             }
         }
@@ -451,7 +471,7 @@ final class AppModel {
             }
             let oldName = old?.name ?? oldID
             let carried = moved.isEmpty ? "" : " Your shortcuts and aliases moved over."
-            HostLog.shared.write(.info, "\(manifest.name) replaces \(oldName): turned it off, moved \(moved.count) command preferences", plugin: manifest.id)
+            log.write(.info, "\(manifest.name) replaces \(oldName): turned it off, moved \(moved.count) command preferences", plugin: manifest.id)
             Platform.notify(HostNotification(pluginID: manifest.id, pluginName: "Stackbar", title: "\(manifest.name) replaces \(oldName)",
                                              body: "\(oldName) is turned off and can be uninstalled from Settings.\(carried)"))
         }
@@ -588,7 +608,7 @@ final class AppModel {
             // rationed), so an action that asks first opens the panel,
             // where the user presses it with the question in view.
             if controller.asksToConfirm(press.action) {
-                AppDelegate.shared?.showPanel(pluginID: controller.pluginID)
+                router.showPanel(controller.pluginID)
             } else {
                 controller.send(press.action, press.value)
             }
@@ -642,7 +662,7 @@ final class AppModel {
             return failures
         }.value
         for (pluginID, error) in failures {
-            HostLog.shared.write(.warning, "widget: could not write the snapshot the widget shows: \(error)", plugin: pluginID)
+            log.write(.warning, "widget: could not write the snapshot the widget shows: \(error)", plugin: pluginID)
         }
         // Removed or turned off while it was being written.
         for snapshot in snapshots where !widgetQueue.remembers(snapshot.pluginID) { widgets.remove(snapshot.pluginID) }
@@ -679,18 +699,31 @@ final class AppModel {
     }
 }
 
-/// Lets the services (which are Sendable and built before the model) reach
-/// the model when a plugin asks for a secret the user hasn't entered.
-final class SecretRouter: @unchecked Sendable {
+/// Lets `HostServices` (which is `Sendable` and built before `AppModel` finishes
+/// `init`) call back into the model and its `AppRouter` without touching `AppDelegate.shared`.
+final class AppModelBridge: @unchecked Sendable {
     @MainActor weak var model: AppModel?
 
-    func route(_ pluginID: String, _ name: String) {
+    func routeSecretMissing(_ pluginID: String, _ name: String) {
         Task { @MainActor in self.model?.secretMissing(pluginID: pluginID, name: name) }
     }
 
     /// A plugin's declared command moved: its approval shows again.
     func reviewAgain(_ pluginID: String) {
         Task { @MainActor in self.model?.controller(for: pluginID)?.reviewAgain() }
+    }
+
+    @MainActor func open(_ url: URL) {
+        if let model {
+            model.router.routeURL(url)
+        } else {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @MainActor func handleWindow(_ pluginID: String, _ request: WindowRequest) {
+        guard let model, let controller = model.controller(for: pluginID) else { return }
+        model.router.handleWindow(controller, request)
     }
 }
 

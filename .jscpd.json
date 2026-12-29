@@ -1,0 +1,15 @@
+{
+  "minLines": 6,
+  "minTokens": 50,
+  "format": ["swift"],
+  "ignore": [
+    "**/Examples/**",
+    "**/Tests/**",
+    "**/.build/**",
+    "**/build/**",
+    "**/site/**"
+  ],
+  "reporters": ["console"],
+  "gitignore": true,
+  "absolute": false
+}

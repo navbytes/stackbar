@@ -29,8 +29,8 @@ public enum OfficialIndex {
     }
 
     /// Downloads and verifies the official index.
-    public static func fetch() async throws -> PluginIndex {
+    public static func fetch(auth: StoreAuth? = nil) async throws -> PluginIndex {
         guard let publicKey else { throw PluginIndex.IndexError.unsigned }
-        return try await PluginIndex.fetch(url, publicKey: publicKey)
+        return try await PluginIndex.fetch(url, publicKey: publicKey, auth: auth)
     }
 }

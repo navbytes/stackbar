@@ -42,8 +42,9 @@ public final class HostServices: Sendable {
         public var copy: @Sendable (String) -> Void
         /// A plugin asked for a declared secret the user hasn't entered.
         public var secretMissing: @Sendable (_ pluginID: String, _ name: String) -> Void
-        /// The clipboard, power and calendar.
-        public var system: any SystemServices
+        /// Focused OS capability ports (clipboard, power, calendar, reminders,
+        /// workspace, windows/menus, input, desktop utilities).
+        public var ports: SystemPorts
         /// A declared command now resolves to another program: the plugin's
         /// approval should be shown again.
         public var approvalNeeded: @Sendable (_ pluginID: String) -> Void
@@ -64,6 +65,7 @@ public final class HostServices: Sendable {
             copy: @escaping @Sendable (String) -> Void = { _ in },
             secretMissing: @escaping @Sendable (String, String) -> Void = { _, _ in },
             system: any SystemServices = UnsupportedSystem(),
+            ports: SystemPorts? = nil,
             approvalNeeded: @escaping @Sendable (String) -> Void = { _ in },
             window: @escaping @Sendable (String, WindowRequest) -> Void = { _, _ in },
             terminalSend: @escaping @Sendable (String, String, String) async throws -> Void = { _, _, _ in throw SystemServiceError("embedded terminals are not available on this platform") },
@@ -81,7 +83,7 @@ public final class HostServices: Sendable {
             self.openWith = openWith
             self.copy = copy
             self.secretMissing = secretMissing
-            self.system = system
+            self.ports = ports ?? SystemPorts(system)
         }
     }
 
@@ -126,8 +128,8 @@ public final class HostServices: Sendable {
         self.oauth = OAuthBroker(secrets: secrets, timeout: oauthTimeout, openURL: platform.open)
         self.bus = bus
         self.platform = platform
-        let system = platform.system
-        self.clipboard = ClipboardWatch { system.clipboardChangeCount() }
+        let clipboardPort = platform.ports.clipboard
+        self.clipboard = ClipboardWatch { clipboardPort.clipboardChangeCount() }
     }
 
     /// Services rooted in one directory, with the given secret store. For
@@ -215,7 +217,7 @@ public final class HostServices: Sendable {
             return .ok
 
         case .system(let action):
-            return await perform { try await self.platform.system.perform(action) }
+            return await perform { try await self.platform.ports.power.perform(action) }
 
         case .playSound(let sound):
             platform.playSound(sound)
@@ -238,28 +240,28 @@ public final class HostServices: Sendable {
             return .ok
 
         case .clipboardRead:
-            return HostReplies.clipboardRead.result(ifAny: platform.system.readClipboard())
+            return HostReplies.clipboardRead.result(ifAny: platform.ports.clipboard.readClipboard())
 
         case .clipboardWrite(let content), .paste(let content, _):
             if case .text(let text) = content, text.utf8.count > 1024 * 1024 { return .failure("text is too large to copy") }
             if case .paste(_, let options) = call {
                 var options = options ?? PasteOptions()
                 options.cursorFromEnd = min(max(options.cursorFromEnd, 0), PasteOptions.maxCursorFromEnd)
-                return await perform { try await self.platform.system.paste(content, options: options) }
+                return await perform { try await self.platform.ports.clipboard.paste(content, options: options) }
             }
-            return await perform { try self.platform.system.writeClipboard(content) }
+            return await perform { try self.platform.ports.clipboard.writeClipboard(content) }
 
         case .keepAwake(let request):
-            return await perform { try self.platform.system.keepAwake(request.map { KeepAwakeRequest(display: $0.display, reason: "\(granted.name): \($0.reason.prefix(120))") }, pluginID: granted.id) }
+            return await perform { try self.platform.ports.power.keepAwake(request.map { KeepAwakeRequest(display: $0.display, reason: "\(granted.name): \($0.reason.prefix(120))") }, pluginID: granted.id) }
 
         case .systemStatus:
-            return HostReplies.systemStatus.result(platform.system.systemStatus())
+            return HostReplies.systemStatus.result(platform.ports.power.systemStatus())
 
         case .calendarEvents(let from, let to):
             guard to > from else { return .failure("calendarEvents needs to > from") }
             guard to.timeIntervalSince(from) <= 31 * 86400 + 3600 else { return .failure("calendarEvents covers at most 31 days at a time") }
             return await answer(HostReplies.calendarEvents) {
-                try await self.platform.system.calendarEvents(from: from, to: to).prefix(500).map { event -> CalendarEvent in
+                try await self.platform.ports.calendar.calendarEvents(from: from, to: to).prefix(500).map { event -> CalendarEvent in
                     var event = event
                     event.notes = Self.cut(notes: event.notes)
                     return event
@@ -267,19 +269,19 @@ public final class HostServices: Sendable {
             }
 
         case .reminderAccess(let ask):
-            return HostReplies.reminderAccess.result(await platform.system.reminderAccess(ask: ask))
+            return HostReplies.reminderAccess.result(await platform.ports.reminders.reminderAccess(ask: ask))
 
         case .reminderLists:
-            return await answer(HostReplies.reminderLists) { try await self.platform.system.reminderLists() }
+            return await answer(HostReplies.reminderLists) { try await self.platform.ports.reminders.reminderLists() }
 
         case .createReminderList(let title, let color):
             let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty else { return .failure("a Reminders list needs a title") }
-            return await answer(HostReplies.createReminderList) { try await self.platform.system.createReminderList(title: String(title.prefix(200)), color: color) }
+            return await answer(HostReplies.createReminderList) { try await self.platform.ports.reminders.createReminderList(title: String(title.prefix(200)), color: color) }
 
         case .reminders(let query):
             return await answer(HostReplies.reminders) {
-                try await self.platform.system.reminders(query).prefix(ReminderQuery.limit).map { reminder -> Reminder in
+                try await self.platform.ports.reminders.reminders(query).prefix(ReminderQuery.limit).map { reminder -> Reminder in
                     var reminder = reminder
                     reminder.notes = Self.cut(notes: reminder.notes)
                     return reminder
@@ -292,10 +294,10 @@ public final class HostServices: Sendable {
             }
             var reminder = reminder
             reminder.notes = Self.cut(notes: reminder.notes)
-            return await answer(HostReplies.saveReminder) { try await self.platform.system.saveReminder(reminder, fields: fields) }
+            return await answer(HostReplies.saveReminder) { try await self.platform.ports.reminders.saveReminder(reminder, fields: fields) }
 
         case .deleteReminder(let reminderID):
-            return await perform { try await self.platform.system.deleteReminder(id: reminderID) }
+            return await perform { try await self.platform.ports.reminders.deleteReminder(id: reminderID) }
 
         case .run(let request):
             return await run(request, id: id, granted: granted, declared: declared, emit: emit)
@@ -305,14 +307,14 @@ public final class HostServices: Sendable {
             return .ok
 
         case .context:
-            return HostReplies.context.result(await platform.system.context())
+            return HostReplies.context.result(await platform.ports.workspace.context())
 
         case .finderSelection:
-            return await answer(HostReplies.finderSelection) { try await self.platform.system.finderSelection() }
+            return await answer(HostReplies.finderSelection) { try await self.platform.ports.workspace.finderSelection() }
 
         case .chooseFile(let types):
             return await attempt {
-                guard let file = try await self.platform.system.chooseFile(types: types, for: granted.name) else { return .value(nil) }
+                guard let file = try await self.platform.ports.workspace.chooseFile(types: types, for: granted.name) else { return .value(nil) }
                 guard file.data.count <= ChosenFile.maxBytes else { return .failure("\(file.name) is larger than 5 MB") }
                 return HostReplies.chooseFile.result(file)
             }
@@ -320,7 +322,7 @@ public final class HostServices: Sendable {
         case .chooseFolder(let prompt, let start):
             return await attempt {
                 let startPath = start.map { NSString(string: $0).expandingTildeInPath }
-                guard let path = try await self.platform.system.chooseFolder(prompt: prompt, startingAt: startPath, for: granted.name) else { return .value(nil) }
+                guard let path = try await self.platform.ports.workspace.chooseFolder(prompt: prompt, startingAt: startPath, for: granted.name) else { return .value(nil) }
                 let folder = try self.folderGrants.add(path, for: granted.id)
                 return HostReplies.chooseFolder.result(ChosenFolder(path: folder, name: (folder as NSString).lastPathComponent))
             }
@@ -331,51 +333,51 @@ public final class HostServices: Sendable {
         case .saveFile(let name, let data):
             guard data.count <= ChosenFile.maxBytes else { return .failure("files saved this way are at most 5 MB") }
             let safe = (name as NSString).lastPathComponent
-            return await attempt { .value(try await self.platform.system.saveFile(name: safe.isEmpty ? "Untitled" : safe, data: data, for: granted.name)) }
+            return await attempt { .value(try await self.platform.ports.workspace.saveFile(name: safe.isEmpty ? "Untitled" : safe, data: data, for: granted.name)) }
 
         case .resolveApplication(let nameOrPath):
-            return .value(await platform.system.resolveApplication(nameOrPath))
+            return .value(await platform.ports.workspace.resolveApplication(nameOrPath))
 
         case .windows:
-            return await answer(HostReplies.windows) { try await self.platform.system.windows() }
+            return await answer(HostReplies.windows) { try await self.platform.ports.windows.windows() }
 
         case .installedApps:
-            return await answer(HostReplies.installedApps) { try await self.platform.system.installedApps() }
+            return await answer(HostReplies.installedApps) { try await self.platform.ports.workspace.installedApps() }
 
         case .findFiles(let query):
             let query = FileQuery(text: query.text, limit: query.limit)
             guard !query.text.trimmingCharacters(in: .whitespaces).isEmpty else { return HostReplies.findFiles.result([]) }
-            return await answer(HostReplies.findFiles) { try await self.platform.system.findFiles(query) }
+            return await answer(HostReplies.findFiles) { try await self.platform.ports.workspace.findFiles(query) }
 
         case .runningApps:
-            return await answer(HostReplies.runningApps) { try await self.platform.system.runningApps() }
+            return await answer(HostReplies.runningApps) { try await self.platform.ports.workspace.runningApps() }
 
         case .activateApp(let id, let launch):
-            return await perform { try await self.platform.system.activateApp(id, launch: launch) }
+            return await perform { try await self.platform.ports.workspace.activateApp(id, launch: launch) }
 
         case .hideApp(let id):
-            return await perform { try await self.platform.system.hideApp(id) }
+            return await perform { try await self.platform.ports.workspace.hideApp(id) }
 
         case .setKeyLayer(let layer):
-            return await answer(HostReplies.keyLayer) { try self.platform.system.setKeyLayer(layer, pluginID: granted.id, pluginName: granted.name) }
+            return await answer(HostReplies.keyLayer) { try self.platform.ports.input.setKeyLayer(layer, pluginID: granted.id, pluginName: granted.name) }
 
         case .keyLayerStatus:
-            return HostReplies.keyLayer.result(platform.system.keyLayerStatus(pluginID: granted.id))
+            return HostReplies.keyLayer.result(platform.ports.input.keyLayerStatus(pluginID: granted.id))
 
         case .setExpansions(let expansions):
-            return await answer(HostReplies.expansions) { try self.platform.system.setExpansions(expansions, pluginID: granted.id, pluginName: granted.name) }
+            return await answer(HostReplies.expansions) { try self.platform.ports.input.setExpansions(expansions, pluginID: granted.id, pluginName: granted.name) }
 
         case .expansionStatus:
-            return HostReplies.expansions.result(platform.system.expansionStatus(pluginID: granted.id))
+            return HostReplies.expansions.result(platform.ports.input.expansionStatus(pluginID: granted.id))
 
         case .saveCalendarEvent(let draft):
-            return await answer(HostReplies.saveCalendarEvent) { try await self.platform.system.saveCalendarEvent(draft) }
+            return await answer(HostReplies.saveCalendarEvent) { try await self.platform.ports.calendar.saveCalendarEvent(draft) }
 
         case .writableCalendars:
-            return await answer(HostReplies.writableCalendars) { try await self.platform.system.writableCalendars() }
+            return await answer(HostReplies.writableCalendars) { try await self.platform.ports.calendar.writableCalendars() }
 
         case .openInTerminal(let command, let title):
-            return await perform { try await self.platform.system.openInTerminal(command, title: title.map { String($0.prefix(80)) }) }
+            return await perform { try await self.platform.ports.utilities.openInTerminal(command, title: title.map { String($0.prefix(80)) }) }
 
         case .terminalSend(let session, let text):
             return await perform { try await self.platform.terminalSend(granted.id, session, text) }
@@ -387,33 +389,33 @@ public final class HostServices: Sendable {
             return .ok
 
         case .recognizeText(let imageID, let languages):
-            return await answer(HostReplies.recognizedText) { try await self.platform.system.recognizeText(imageID: imageID, languages: languages.map { Array($0.prefix(8)) }) }
+            return await answer(HostReplies.recognizedText) { try await self.platform.ports.utilities.recognizeText(imageID: imageID, languages: languages.map { Array($0.prefix(8)) }) }
 
         case .captureScreenText(let languages):
-            return await answer(HostReplies.recognizedText) { try await self.platform.system.captureScreenText(languages: languages.map { Array($0.prefix(8)) }) }
+            return await answer(HostReplies.recognizedText) { try await self.platform.ports.utilities.captureScreenText(languages: languages.map { Array($0.prefix(8)) }) }
 
         case .sensors:
-            return await answer(HostReplies.sensors) { try await self.platform.system.sensors() }
+            return await answer(HostReplies.sensors) { try await self.platform.ports.utilities.sensors() }
 
         case .focusWindow(let target):
-            return await perform { try await self.platform.system.focusWindow(target) }
+            return await perform { try await self.platform.ports.windows.focusWindow(target) }
 
         case .menuItems:
-            return await answer(HostReplies.menuItems) { try await self.platform.system.menuItems() }
+            return await answer(HostReplies.menuItems) { try await self.platform.ports.windows.menuItems() }
 
         case .pressMenuItem(let appID, let path):
-            return await perform { try await self.platform.system.pressMenuItem(appID: appID, path: path) }
+            return await perform { try await self.platform.ports.windows.pressMenuItem(appID: appID, path: path) }
 
         case .pickColor:
-            return await answer(HostReplies.pickColor) { try await self.platform.system.pickColor() }
+            return await answer(HostReplies.pickColor) { try await self.platform.ports.utilities.pickColor() }
 
         case .define(let word):
             let query = word.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !query.isEmpty, query.count <= Definition.maxQuery else { return .failure("look up 1 to \(Definition.maxQuery) characters") }
-            return HostReplies.define.result(ifAny: await platform.system.define(query))
+            return HostReplies.define.result(ifAny: await platform.ports.utilities.define(query))
 
         case .arrangeWindows(let placements, let launch):
-            return await answer(HostReplies.arrangeWindows) { try await self.platform.system.arrangeWindows(placements, launch: launch) }
+            return await answer(HostReplies.arrangeWindows) { try await self.platform.ports.windows.arrangeWindows(placements, launch: launch) }
         }
     }
 
@@ -514,9 +516,9 @@ public final class HostServices: Sendable {
     /// and stops the commands it is running. The supervisor calls it
     /// whenever the helper stops or exits.
     public func release(pluginID: String) {
-        try? platform.system.keepAwake(nil, pluginID: pluginID)
-        _ = try? platform.system.setKeyLayer(nil, pluginID: pluginID, pluginName: "")
-        _ = try? platform.system.setExpansions([], pluginID: pluginID, pluginName: "")
+        try? platform.ports.power.keepAwake(nil, pluginID: pluginID)
+        _ = try? platform.ports.input.setKeyLayer(nil, pluginID: pluginID, pluginName: "")
+        _ = try? platform.ports.input.setExpansions([], pluginID: pluginID, pluginName: "")
         runs.cancelAll(pluginID: pluginID)
     }
 

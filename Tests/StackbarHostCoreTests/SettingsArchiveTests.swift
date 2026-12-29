@@ -149,10 +149,9 @@ final class PrivateStoreTests: XCTestCase {
         XCTAssertNil(auth.authorization(for: URL(string: "https://store.example.com:8443/team/x")!))
     }
 
-    func testSourcesRegisterTheirTokens() {
-        let sources = PluginStore.sources(userURLs: ["https://s.example.com/index.json#auth=S", "https://s.example.com/index.json"]) { $0 == "S" ? "v" : nil }
-        XCTAssertEqual(sources.filter { !$0.isOfficial }.count, 1, "the same index once")
-        XCTAssertEqual(StoreAuth.shared.authorization(for: URL(string: "https://s.example.com/a.stackbarplugin")!), "Bearer v")
-        StoreAuth.shared.set([:])
+    func testSourcesResolveTheirTokens() {
+        let resolved = PluginStore.resolveSources(userURLs: ["https://s.example.com/index.json#auth=S", "https://s.example.com/index.json"]) { $0 == "S" ? "v" : nil }
+        XCTAssertEqual(resolved.sources.filter { !$0.isOfficial }.count, 1, "the same index once")
+        XCTAssertEqual(resolved.auth.authorization(for: URL(string: "https://s.example.com/a.stackbarplugin")!), "Bearer v")
     }
 }

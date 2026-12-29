@@ -28,6 +28,7 @@ public final class PluginInstallation: @unchecked Sendable {
     private let secrets: (any SecretStore)?
     private let helpers: Helpers?
     private let trash: @Sendable (URL) throws -> Void
+    private let log: any HostLogger
     private let lock = NSLock()
     /// Signed manifests of bundles just installed, by file, until the built
     /// plugin is checked against them.
@@ -37,6 +38,7 @@ public final class PluginInstallation: @unchecked Sendable {
     ///   the default deletes it). It throws when it cannot.
     public init(installer: PluginInstaller, ledger: CapabilityLedger, switches: PluginSwitches, storage: StorageStore? = nil,
                 secrets: (any SecretStore)? = nil, helpers: Helpers? = nil,
+                log: any HostLogger = HostLog.shared,
                 trash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) {
         self.installer = installer
         self.ledger = ledger
@@ -44,6 +46,7 @@ public final class PluginInstallation: @unchecked Sendable {
         self.storage = storage
         self.secrets = secrets
         self.helpers = helpers
+        self.log = log
         self.trash = trash
     }
 
@@ -122,7 +125,7 @@ public final class PluginInstallation: @unchecked Sendable {
         for file in files where FileManager.default.fileExists(atPath: file.path) {
             do { try trash(file) } catch {
                 stuck.append(file)
-                HostLog.shared.write(.warning, "could not move \(file.lastPathComponent) out of the plugins folder: \(error)", plugin: pluginID)
+                log.write(.warning, "could not move \(file.lastPathComponent) out of the plugins folder: \(error)", plugin: pluginID)
             }
         }
         lock.withLock { for file in files { expected[Self.key(file)] = nil } }
@@ -137,7 +140,7 @@ public final class PluginInstallation: @unchecked Sendable {
             for provider in approved where !all.contains(provider) { all.append(provider) }
             let kept = OAuthBroker.forgetTokens(of: pluginID, providers: all, in: secrets)
             if !kept.isEmpty {
-                HostLog.shared.write(.warning, "could not remove the saved sign-in for \(kept.joined(separator: ", ")); the Keychain refused", plugin: pluginID)
+                log.write(.warning, "could not remove the saved sign-in for \(kept.joined(separator: ", ")); the Keychain refused", plugin: pluginID)
             }
         }
         return stuck

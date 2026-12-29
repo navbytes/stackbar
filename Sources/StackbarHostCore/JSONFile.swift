@@ -14,25 +14,25 @@ enum JSONFile {
     /// store's next save can't overwrite the approvals, aliases or install
     /// records it held. `setAside: false` leaves it, for files that are
     /// deleted after reading anyway.
-    static func read<Value: Decodable>(_ type: Value.Type = Value.self, from file: URL?, decoder: JSONDecoder = JSONDecoder(), setAside: Bool = true) -> Value? {
+    static func read<Value: Decodable>(_ type: Value.Type = Value.self, from file: URL?, decoder: JSONDecoder = JSONDecoder(), setAside: Bool = true, log: any HostLogger = HostLog.shared) -> Value? {
         guard let file, let data = try? Data(contentsOf: file) else { return nil }
         do {
             return try decoder.decode(type, from: data)
         } catch {
-            if setAside { moveAside(file) }
+            if setAside { moveAside(file, log: log) }
             return nil
         }
     }
 
     /// Moves an undecodable file out of the way and says where it went.
-    private static func moveAside(_ file: URL, now: Date = Date()) {
+    private static func moveAside(_ file: URL, now: Date = Date(), log: any HostLogger) {
         let aside = file.appendingPathExtension("corrupt-\(Int(now.timeIntervalSince1970))")
         do {
             try? FileManager.default.removeItem(at: aside)
             try FileManager.default.moveItem(at: file, to: aside)
-            HostLog.shared.write(.error, "\(file.lastPathComponent) was unreadable and was moved to \(aside.lastPathComponent); starting it empty")
+            log.write(.error, "\(file.lastPathComponent) was unreadable and was moved to \(aside.lastPathComponent); starting it empty")
         } catch {
-            HostLog.shared.write(.error, "\(file.lastPathComponent) was unreadable and couldn't be moved aside: \(error.localizedDescription)")
+            log.write(.error, "\(file.lastPathComponent) was unreadable and couldn't be moved aside: \(error.localizedDescription)")
         }
     }
 

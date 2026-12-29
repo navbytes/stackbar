@@ -50,19 +50,18 @@ final class DistributionTests: XCTestCase {
     /// its token, and can be the only store.
     func testOrganizationStore() {
         let organization = Self.organization
-        let sources = PluginStore.sources(userURLs: ["https://example.com/a.json"], secret: { $0 == "CORP_STORE_TOKEN" ? "t0ken" : nil },
-                                          distribution: organization)
-        XCTAssertEqual(sources.map(\.url.absoluteString), ["https://plugins.corp.example/index.json"], "user stores are off")
-        XCTAssertEqual(sources.first?.isOfficial, true)
-        XCTAssertEqual(sources.first?.publicKey, organization.store.publicKey)
-        XCTAssertEqual(StoreAuth.shared.authorization(for: URL(string: "https://plugins.corp.example/a/b.stackbarplugin")!), "Bearer t0ken")
-        XCTAssertNil(StoreAuth.shared.authorization(for: URL(string: "https://example.com/index.json")!))
+        let resolved = PluginStore.resolveSources(userURLs: ["https://example.com/a.json"], secret: { $0 == "CORP_STORE_TOKEN" ? "t0ken" : nil },
+                                                  distribution: organization)
+        XCTAssertEqual(resolved.sources.map(\.url.absoluteString), ["https://plugins.corp.example/index.json"], "user stores are off")
+        XCTAssertEqual(resolved.sources.first?.isOfficial, true)
+        XCTAssertEqual(resolved.sources.first?.publicKey, organization.store.publicKey)
+        XCTAssertEqual(resolved.auth.authorization(for: URL(string: "https://plugins.corp.example/a/b.stackbarplugin")!), "Bearer t0ken")
+        XCTAssertNil(resolved.auth.authorization(for: URL(string: "https://example.com/index.json")!))
 
         var open = organization
         open.allowUserStores = true
         let both = PluginStore.sources(userURLs: ["https://example.com/a.json"], distribution: open)
         XCTAssertEqual(both.map(\.url.absoluteString), ["https://plugins.corp.example/index.json", "https://example.com/a.json"])
-        StoreAuth.shared.set([:])
     }
 
     /// The app group follows the signing team.

@@ -8,5 +8,6 @@
 
 ## Checklist
 
+- [ ] Follows module boundaries, ports, and vocabulary in `docs/architecture.md` and `docs/lexicon.md`
 - [ ] Protocol version, `HostCall+Description.swift`, the authoring guide and `llms.txt` updated for a new host call or view
 - [ ] `openspec/changes/<name>/tasks.md` ticked

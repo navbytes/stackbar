@@ -33,6 +33,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             UNUserNotificationCenter.current().delegate = NotificationRouter.shared
         }
         model.onPluginsChanged = { [weak self] in self?.syncItems() }
+        model.router = AppRouter(
+            routeURL: { [weak self] url in
+                if let self { self.route(url) } else { NSWorkspace.shared.open(url) }
+            },
+            showPanel: { [weak self] pluginID in self?.showPanel(pluginID: pluginID) },
+            showSettingsForPlugin: { [weak self] controller in self?.showSettings(plugin: controller) },
+            handleWindow: { [weak self] controller, request in self?.windows.handle(request, for: controller) },
+            isPaletteShowing: { [weak self] key in self?.palette.isShowing(key) ?? false },
+            hidePalette: { [weak self] in self?.palette.hide() },
+            openInPalette: { [weak self] entry, plan, source, context in
+                self?.palette.open(entry, plan: plan, source: source, context: context)
+            }
+        )
         windows.onWindowClosed = { [weak self] window in
             if window === self?.settingsWindow { self?.settingsWindow = nil }
             if window === self?.storeWindow { self?.storeWindow = nil }

@@ -5,13 +5,13 @@ import Foundation
 /// under its index's folder, so a bundle URL that points elsewhere never
 /// gets it.
 public final class StoreAuth: @unchecked Sendable {
-    public static let shared = StoreAuth()
-
     private let lock = NSLock()
     /// Index URL → token.
-    private var tokens: [URL: String] = [:]
+    private var tokens: [URL: String]
 
-    public init() {}
+    public init(_ tokens: [URL: String] = [:]) {
+        self.tokens = tokens
+    }
 
     /// Replaces every token (sources were read again).
     public func set(_ tokens: [URL: String]) {

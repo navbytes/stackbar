@@ -114,7 +114,7 @@ public final class AuthoringTools: MCPToolProvider, @unchecked Sendable {
                 let result = try await session.callTool(tool, arguments: toolArguments)
                 return .text(result.text, isError: result.isError)
             case "stackbar_simulate_copy":
-                guard let system = services.platform.system as? SimulatedSystem else { return .text("the clipboard is only simulated in stackbarctl", isError: true) }
+                guard let system = services.platform.ports.clipboard as? SimulatedSystem else { return .text("the clipboard is only simulated in stackbarctl", isError: true) }
                 let session = session(for: url)
                 try await session.ensureRunning()
                 let app = arguments["app"]?.string ?? "Safari"
@@ -312,7 +312,7 @@ public final class AuthoringTools: MCPToolProvider, @unchecked Sendable {
     /// with the tool call's `selected_text` and `frontmost_app` on top. The
     /// supervisor passes it on only to plugins granted `.context`.
     func context(_ arguments: [String: JSONValue]) async -> InvocationContext {
-        var context = await services.platform.system.context()
+        var context = await services.platform.ports.workspace.context()
         if let text = arguments["selected_text"]?.string { context.selectedText = InvocationContext.capped(text) }
         if let app = arguments["frontmost_app"]?.string, !app.isEmpty {
             context.frontmostApp = app.contains(".") ? .init(bundleID: app, name: app.split(separator: ".").last.map(String.init) ?? app) : .init(bundleID: "", name: app)

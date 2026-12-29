@@ -58,7 +58,8 @@ final class StoreModel {
         loading = true
         defer { loading = false }
         model.refreshInstalled()
-        let result = await PluginStore.load(model.storeSources, site: true)
+        let config = model.storeConfiguration
+        let result = await PluginStore.load(config.sources, site: true, auth: config.auth)
         catalogs = result.catalogs
         problems = result.problems
     }
@@ -75,12 +76,13 @@ final class StoreModel {
         let wasInstalled = state(of: entry) != .available
         do {
             try item.catalog.index.checkInstallable(entry)
-            let bundle = try await PluginIndex.bundle(for: entry, indexURL: item.catalog.source.url)
+            let auth = model.storeConfiguration.auth
+            let bundle = try await PluginIndex.bundle(for: entry, indexURL: item.catalog.source.url, auth: auth)
             // Verified before the helper, which can be up to 64 MB, is fetched.
             try bundle.verify()
             // Fetched first: on a Mac that can't build plugins, a plugin with
             // no prebuilt helper yet is not installed (or updated) at all.
-            let helper = try await model.prebuiltHelper(for: bundle, indexURL: item.catalog.source.url)
+            let helper = try await model.prebuiltHelper(for: bundle, indexURL: item.catalog.source.url, auth: auth)
             let file = try model.installation.install(bundle, helper: helper)
             await model.reloadOrReplace(pluginID: entry.id, at: file)
             model.refreshInstalled()
@@ -123,9 +125,9 @@ final class StoreModel {
     func open(_ entry: PluginIndex.Entry) {
         guard let controller = model.controller(for: entry.id) else { return }
         if controller.isEnabled, controller.manifest?.surfaces.contains(.panel) == true {
-            AppDelegate.shared?.showPanel(pluginID: controller.pluginID)
+            model.router.showPanel(controller.pluginID)
         } else {
-            AppDelegate.shared?.showSettings(plugin: controller)
+            model.router.showSettingsForPlugin(controller)
         }
     }
 }

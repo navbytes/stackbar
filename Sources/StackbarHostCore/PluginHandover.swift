@@ -21,12 +21,14 @@ public final class PluginHandover: @unchecked Sendable {
     }
 
     private let file: URL?
+    private let log: any HostLogger
     private let lock = NSLock()
     private var records: [Record] = []
 
-    public init(file: URL?) {
+    public init(file: URL?, log: any HostLogger = HostLog.shared) {
         self.file = file
-        records = JSONFile.read(from: file, decoder: .ledger) ?? []
+        self.log = log
+        records = JSONFile.read(from: file, decoder: .ledger, log: log) ?? []
     }
 
     public var all: [Record] { lock.withLock { records } }
@@ -77,7 +79,7 @@ public final class PluginHandover: @unchecked Sendable {
             do {
                 try JSONFile.write(records, to: file, encoder: .ledger)
             } catch {
-                HostLog.shared.write(.error, "could not save plugin hand-overs to \(file.lastPathComponent): \(error)")
+                log.write(.error, "could not save plugin hand-overs to \(file.lastPathComponent): \(error)")
             }
         }
     }

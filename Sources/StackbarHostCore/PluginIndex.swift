@@ -258,8 +258,8 @@ public struct PluginIndex: Codable, Equatable, Sendable {
     }
 
     /// Downloads an index. With `publicKey`, it must be signed by that key.
-    public static func fetch(_ url: URL, publicKey: String? = nil) async throws -> PluginIndex {
-        let data = try await download(url)
+    public static func fetch(_ url: URL, publicKey: String? = nil, auth: StoreAuth? = nil) async throws -> PluginIndex {
+        let data = try await download(url, auth: auth)
         let index = try JSONDecoder().decode(PluginIndex.self, from: data)
         if let format = index.format, format > currentFormat { throw IndexError.unsupportedFormat(format) }
         if let publicKey { try verify(data, publicKey: publicKey) }
@@ -267,9 +267,9 @@ public struct PluginIndex: Codable, Equatable, Sendable {
     }
 
     /// Downloads an entry's bundle and checks it against the index's digest.
-    public static func bundle(for entry: Entry, indexURL: URL) async throws -> PluginBundle {
+    public static func bundle(for entry: Entry, indexURL: URL, auth: StoreAuth? = nil) async throws -> PluginBundle {
         guard let url = URL(string: entry.bundle, relativeTo: indexURL)?.absoluteURL else { throw IndexError.badURL(entry.bundle) }
-        let data = try await download(url)
+        let data = try await download(url, auth: auth)
         guard SHA256.hex(data) == entry.sha256.lowercased() else { throw IndexError.digestMismatch(entry.id) }
         let bundle = try PluginBundle.decode(data)
         // The entry is what was checked (revocation, Stackbar version) and
@@ -362,7 +362,7 @@ public struct PluginIndex: Codable, Equatable, Sendable {
         limit > defaultDownloadLimit ? 1800 : 300
     }
 
-    public static func download(_ url: URL, limit: Int = PluginIndex.defaultDownloadLimit) async throws -> Data {
+    public static func download(_ url: URL, limit: Int = PluginIndex.defaultDownloadLimit, auth: StoreAuth? = nil) async throws -> Data {
         if url.isFileURL { return try Data(contentsOf: url) }
         guard url.scheme == "https" || (url.scheme == "http" && url.host == "127.0.0.1") else { throw IndexError.insecure(url.absoluteString) }
         let configuration = URLSessionConfiguration.ephemeral
@@ -375,7 +375,7 @@ public struct PluginIndex: Codable, Equatable, Sendable {
         let response: URLResponse
         do {
             var request = URLRequest(url: url, timeoutInterval: downloadIdleSeconds)
-            if let authorization = StoreAuth.shared.authorization(for: url) {
+            if let authorization = auth?.authorization(for: url) {
                 request.setValue(authorization, forHTTPHeaderField: "Authorization")
             }
             (data, response) = try await delegate.fetch(request, on: session, limit: limit)

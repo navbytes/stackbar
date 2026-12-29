@@ -217,7 +217,7 @@ public final class CommandRunGate: @unchecked Sendable {
         }
 
         var environment: [String: String] = [
-            "PATH": CommandResolver.searchPath.joined(separator: ":"),
+            "PATH": resolver.directories.joined(separator: ":"),
             "HOME": NSHomeDirectory(),
             "LANG": "en_US.UTF-8",
             "TMPDIR": tmp.path + "/",
