@@ -1,11 +1,17 @@
 # Stackbar
 
+[![Release](https://img.shields.io/github/v/release/navbytes/stackbar?sort=semver)](https://github.com/navbytes/stackbar/releases) [![Platform](https://img.shields.io/badge/macOS-26%2B%20(Apple%20Silicon)-black?logo=apple)](https://stackbar.app/download/) [![Swift](https://img.shields.io/badge/Swift-6.2-orange?logo=swift)](https://swift.org) [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 **A native Mac launcher you extend in one Swift file.** Press a hotkey (⌘Space
 if you like) and type: apps, System Settings, files, sums and currencies,
 clipboard history, snippets, quicklinks, emoji, window layouts, lock or sleep
 the Mac, and every command your plugins add. The same plugins can also live in
 the menu bar, a panel, a window or a desktop widget, and agents can call their
 tools over MCP.
+
+**[stackbar.app](https://stackbar.app)** · **[Plugin Store](https://stackbar.app/plugins/)** · **[Docs](https://stackbar.app/docs/getting-started/)** · **[0.9 Beta Feedback](https://github.com/navbytes/stackbar/discussions/245)**
+
+![Stackbar — native macOS launcher you extend in one Swift file](site/public/og.png)
 
 Stackbar is free and open source (MIT), needs no account, and is pure Swift
 with Liquid Glass. Each plugin runs sandboxed in its own process and asks for
@@ -21,9 +27,9 @@ files + bundled `Resources/`) when you or your coding agent build a larger app.
 - **Authoring:** `stackbarctl` builds, renders and tests a plugin without the
   app, on macOS or Linux, and serves the same loop to agents over MCP.
 
-Stackbar is the successor to [Vee](https://github.com/navbytes/vee), for
-developers who want apps rather than scripts; Vee keeps serving script and
-xbar plugins. The original design doc is
+Stackbar is the successor to [Vee](https://github.com/navbytes/vee) (now
+archived in favor of Stackbar), for developers who want native sandboxed Swift
+apps rather than scripts. The original design doc is
 [Stackbar: the successor to Vee](https://claude.ai/artifact/FKTDdAHT9q76TojhZkS2K9).
 
 ## Install
