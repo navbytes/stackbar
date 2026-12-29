@@ -50,7 +50,9 @@ public enum StackbarProtocolVersion {
     /// (`renderWidget`).
     /// 32 added the embedded terminal node (`ViewNode.terminal`) and session
     /// calls (`terminalSend`, `terminalClose`).
-    public static let current = 32
+    /// 33 added keyboard shortcuts on `button` and `tappable` nodes, and
+    /// `onFocus` on `TerminalNode` for split-pane focus tracking.
+    public static let current = 33
 }
 
 /// Host → plugin.

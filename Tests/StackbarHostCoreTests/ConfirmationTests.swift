@@ -99,7 +99,7 @@ final class ConfirmationTests: XCTestCase {
         _ = confirmer.press("button/prune", surface: .panel, in: panel(), now: start)
         let drawn = confirmer.decorate(panel(), surface: .panel)
         XCTAssertTrue(drawn.affordances.contains { $0.title == "Press again to remove 3 stopped containers" })
-        guard case .section(_, let children) = drawn, case .button(_, _, let role, let action, let confirm) = children[1] else {
+        guard case .section(_, let children) = drawn, case .button(_, _, let role, let action, let confirm, _) = children[1] else {
             return XCTFail("the button stays a button")
         }
         XCTAssertEqual(role, .critical)
@@ -121,14 +121,14 @@ final class ConfirmationTests: XCTestCase {
 
     func testConfirmIsOptionalOnTheWire() throws {
         let oldButton = #"{"button":{"title":"Go","role":"primary","action":"button/Go"}}"#
-        guard case .button(_, _, _, _, let confirm) = try JSONDecoder().decode(ViewNode.self, from: Data(oldButton.utf8)) else {
+        guard case .button(_, _, _, _, let confirm, _) = try JSONDecoder().decode(ViewNode.self, from: Data(oldButton.utf8)) else {
             return XCTFail("a button")
         }
         XCTAssertNil(confirm)
         let oldRef = #"{"id":"row/a/Open","title":"Open","role":"primary"}"#
         XCTAssertNil(try JSONDecoder().decode(ActionRef.self, from: Data(oldRef.utf8)).confirm)
         let oldTappable = #"{"tappable":{"_0":{"divider":{}},"action":"button/x"}}"#
-        guard case .tappable(_, _, let tapConfirm) = try JSONDecoder().decode(ViewNode.self, from: Data(oldTappable.utf8)) else {
+        guard case .tappable(_, _, let tapConfirm, _) = try JSONDecoder().decode(ViewNode.self, from: Data(oldTappable.utf8)) else {
             return XCTFail("a tappable")
         }
         XCTAssertNil(tapConfirm)

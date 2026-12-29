@@ -3,6 +3,15 @@
 Each release's section is its release notes on GitHub and in the update
 window. Write for people who use Stackbar, not for the code.
 
+## 0.92.0
+
+### Added
+- **Window keyboard shortcuts for plugins.** Plugin windows now dispatch button keyboard shortcuts (`shortcut: "cmd+t"`, `"cmd+w"`, `"cmd+1"`–`"cmd+9"`, `"cmd+="`, `"cmd+-"`, `"cmd+0"`, `"cmd+d"`) cleanly even while an embedded terminal has keyboard focus (protocol 33).
+- **Split-pane focus tracking for embedded terminals.** Embedded terminals now report focus changes (`onFocus`) when clicked and no longer fight over keyboard focus across split panes.
+
+### Fixed
+- **SwiftPM resource bundle discovery.** `PluginResources` now locates both macOS `.bundle` and Linux `.resources` bundles for multi-file folder plugins run under `swift test`.
+
 ## 0.91.0
 
 ### Added

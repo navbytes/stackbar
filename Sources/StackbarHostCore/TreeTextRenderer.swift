@@ -54,8 +54,9 @@ public enum TreeTextRenderer {
             return [line, header] + lines(view, depth: depth + 2, showActions: false, now: now)
         case .badge(let text, let role):
             return [pad + "[\(text)]" + roleSuffix(role)]
-        case .button(let title, _, let role, let action, let confirm):
-            return [pad + "(\(title))" + roleSuffix(role) + tag(action) + asks(confirm)]
+        case .button(let title, _, let role, let action, let confirm, let shortcut):
+            let keyTag = showActions ? shortcut.map { " (\($0))" } ?? "" : ""
+            return [pad + "(\(title))" + roleSuffix(role) + keyTag + tag(action) + asks(confirm)]
         case .toggle(let title, let isOn, let action):
             return [pad + (isOn ? "[x] " : "[ ] ") + title + tag(action)]
         case .progress(let value, let total, let label, _, _, let timing):
@@ -108,7 +109,10 @@ public enum TreeTextRenderer {
         case .styled(let child, let style):
             if let label = style.accessibilityLabel {
                 // The label names the child; its actions stay pressable.
-                if case .tappable(_, let action, let confirm) = child { return [pad + "(\(label))" + tag(action) + asks(confirm)] }
+                if case .tappable(_, let action, let confirm, let shortcut) = child {
+                    let keyTag = showActions ? shortcut.map { " (\($0))" } ?? "" : ""
+                    return [pad + "(\(label))" + keyTag + tag(action) + asks(confirm)]
+                }
                 return [pad + label + child.actions.map(tag).joined()]
             }
             return lines(child, depth: depth, showActions: showActions, now: now)
@@ -131,8 +135,9 @@ public enum TreeTextRenderer {
             if let dir = terminal.workingDirectory, !dir.isEmpty { detail.append("in \(dir)") }
             let suffix = detail.isEmpty ? "" : " (" + detail.joined(separator: " ") + ")"
             return [pad + "Terminal \(terminal.session)" + suffix]
-        case .tappable(let content, let action, let confirm):
-            return [pad + "(\(content.plainText))" + tag(action) + asks(confirm)]
+        case .tappable(let content, let action, let confirm, let shortcut):
+            let keyTag = showActions ? shortcut.map { " (\($0))" } ?? "" : ""
+            return [pad + "(\(content.plainText))" + keyTag + tag(action) + asks(confirm)]
         }
     }
 

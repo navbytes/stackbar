@@ -150,6 +150,11 @@ private final class LiveSession: NSObject, LocalProcessTerminalViewDelegate {
         applyAppearance(node: node, force: true)
     }
 
+    func notifyFocused() {
+        guard let action = node.onFocus else { return }
+        send(action, nil)
+    }
+
     func start(node: TerminalNode) {
         isRunning = true
         let cwd = Self.resolveDirectory(node.workingDirectory)
@@ -356,8 +361,11 @@ private struct TerminalHostView: NSViewRepresentable {
     private func attach(to container: TerminalContainerView, coordinator: Coordinator) {
         guard let live = manager.session(for: pluginID, node: node, send: send) else { return }
         let sessionChanged = coordinator.sessionID != node.session
+        let focusBecameTrue = node.focus == true && !coordinator.lastWantsFocus
         coordinator.sessionID = node.session
+        coordinator.lastWantsFocus = node.focus == true
         container.wantsFocus = node.focus == true
+        container.onDidFocus = { [weak live] in live?.notifyFocused() }
         if live.view.superview !== container {
             if let old = coordinator.attachedView, old !== live.view, old.superview === container {
                 old.removeFromSuperview()
@@ -369,7 +377,9 @@ private struct TerminalHostView: NSViewRepresentable {
             coordinator.attachedView = live.view
             container.terminalView = live.view
         }
-        if node.focus == true && (sessionChanged || container.window?.firstResponder !== live.view) {
+        // Only pull focus when opening/switching to a session or when `focus` flips
+        // false -> true, so split panes don't steal focus back on unrelated re-renders.
+        if node.focus == true && (sessionChanged || focusBecameTrue) {
             container.requestFocus()
         }
     }
@@ -377,6 +387,7 @@ private struct TerminalHostView: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         var sessionID: String?
+        var lastWantsFocus = false
         weak var attachedView: LocalProcessTerminalView?
     }
 }
@@ -384,9 +395,28 @@ private struct TerminalHostView: NSViewRepresentable {
 private final class TerminalContainerView: NSView {
     weak var terminalView: LocalProcessTerminalView?
     var wantsFocus = false
+    var onDidFocus: (() -> Void)?
+    private var firstResponderObservation: NSKeyValueObservation?
+    private var wasFocused = false
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        firstResponderObservation?.invalidate()
+        firstResponderObservation = nil
+        wasFocused = false
+        guard let window else { return }
+        firstResponderObservation = window.observe(\.firstResponder, options: [.new]) { [weak self] window, _ in
+            MainActor.assumeIsolated {
+                guard let self, let terminalView = self.terminalView else { return }
+                let isFocused = window.firstResponder === terminalView
+                if isFocused && !self.wasFocused {
+                    self.wasFocused = true
+                    self.onDidFocus?()
+                } else if !isFocused {
+                    self.wasFocused = false
+                }
+            }
+        }
         if wantsFocus { requestFocus() }
     }
 

@@ -16,8 +16,8 @@ extension ViewNode {
             return .section(title: title, children: children.map(transform))
         case .styled(let child, let style):
             return .styled(transform(child), style: style)
-        case .tappable(let child, let action, let confirm):
-            return .tappable(transform(child), action: action, confirm: confirm)
+        case .tappable(let child, let action, let confirm, let shortcut):
+            return .tappable(transform(child), action: action, confirm: confirm, shortcut: shortcut)
         case .grid(let columns, let spacing, let children):
             return .grid(columns: columns, spacing: spacing, children: children.map(transform))
         case .text, .label, .row, .badge, .button, .toggle, .progress, .divider, .labeled, .chart, .textField, .picker, .slider, .link, .empty, .form, .shape, .image, .timer, .clock, .spacer, .editor, .terminal:
@@ -80,6 +80,19 @@ extension ViewNode {
         return children.contains(where: \.containsTerminal)
     }
 
+    /// Keyboard shortcuts declared on `button` and `tappable` nodes in this
+    /// tree, in order, for window-level dispatch (protocol 33).
+    public var shortcuts: [(shortcut: String, action: ActionID)] {
+        switch self {
+        case .button(_, _, _, let action, _, let shortcut):
+            return shortcut.map { [($0, action)] } ?? []
+        case .tappable(let content, let action, _, let shortcut):
+            return (shortcut.map { [($0, action)] } ?? []) + content.shortcuts
+        default:
+            return children.flatMap(\.shortcuts)
+        }
+    }
+
     /// Whether a form in the tree shows a problem with a field: a submitted
     /// form that comes back this way keeps the palette open.
     public var hasFormErrors: Bool {
@@ -104,7 +117,7 @@ extension ViewNode {
                 affordance.confirm = action.confirm
                 return affordance
             }
-        case .button(let title, let symbol, _, let action, let confirm):
+        case .button(let title, let symbol, _, let action, let confirm, _):
             var affordance = Affordance(title: title, symbol: symbol, kind: .action(action, value: nil))
             affordance.confirm = confirm
             return [affordance]
@@ -124,10 +137,11 @@ extension ViewNode {
             if let onDirectory = terminal.onDirectory { result.append(Affordance(title: "Terminal directory", kind: .input(onDirectory))) }
             if let onExit = terminal.onExit { result.append(Affordance(title: "Terminal exit", kind: .input(onExit))) }
             if let onBell = terminal.onBell { result.append(Affordance(title: "Terminal bell", kind: .input(onBell))) }
+            if let onFocus = terminal.onFocus { result.append(Affordance(title: "Terminal focus", kind: .input(onFocus))) }
             return result
         case .link(let title, let url):
             return [Affordance(title: title, subtitle: url, symbol: "link", kind: .open(url))]
-        case .tappable(let content, let action, let confirm):
+        case .tappable(let content, let action, let confirm, _):
             let inside = content.affordances.map { affordance in
                 var affordance = affordance
                 affordance.isInsideTappable = true
