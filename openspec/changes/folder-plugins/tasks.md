@@ -12,5 +12,5 @@
 
 ## 3. Beta Release & `stackbar-plugins` Pilot
 - [x] 3.1 Ship `0.90.0-beta.2` pre-release
-- [ ] 3.2 Update `stackbar-plugins` (`Package.swift`, `scripts/lint.py`, `scripts/publish.sh`, `scripts/helpers.sh`) to support folder plugins (`Plugin.swift` + sibling files + `Resources/`)
-- [ ] 3.3 Refactor `Developer/PRCockpit` into a clean multi-file folder plugin (`Plugin.swift` + domain/view modules) and verify `swift build`, `swift test`, `lint.py`, and `stackbarctl render`
+- [x] 3.2 Update `stackbar-plugins` (`Package.swift`, `scripts/lint.py`, `scripts/publish.sh`, `scripts/helpers.sh`) to support folder plugins (`Plugin.swift` + sibling files + `Resources/`)
+- [x] 3.3 Refactor `Developer/PRCockpit` into a clean multi-file folder plugin (`Plugin.swift` + domain/view modules) and verify `swift build`, `swift test`, `lint.py`, and `stackbarctl render`

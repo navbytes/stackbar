@@ -82,7 +82,7 @@ final class StoreModel {
             // no prebuilt helper yet is not installed (or updated) at all.
             let helper = try await model.prebuiltHelper(for: bundle, indexURL: item.catalog.source.url)
             let file = try model.installation.install(bundle, helper: helper)
-            if let controller = model.controller(for: entry.id) { controller.reload() } else { model.add(file) }
+            await model.reloadOrReplace(pluginID: entry.id, at: file)
             model.refreshInstalled()
             if !quietly {
                 toast = StoreToast(entry: entry, text: wasInstalled ? "Updated to \(entry.version)" : "Installed. Open it to allow what it asks for.", isError: false)

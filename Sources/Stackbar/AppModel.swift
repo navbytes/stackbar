@@ -260,7 +260,15 @@ final class AppModel {
         try bundle.verify()
         let helper = try await prebuiltHelper(for: bundle, indexURL: update.indexURL)
         let file = try installation.install(bundle, helper: helper)
-        if let controller = controller(for: update.entry.id) {
+        await reloadOrReplace(pluginID: update.entry.id, at: file)
+        pendingUpdates.removeAll { $0.entry.id == update.entry.id }
+        refreshInstalled()
+    }
+
+    /// Reloads an installed plugin in place, or swaps its controller cleanly
+    /// when an update changes its on-disk path (e.g. `.swift` ↔ folder).
+    func reloadOrReplace(pluginID: String, at file: URL) async {
+        if let controller = controller(for: pluginID) {
             if controller.source.standardizedFileURL == file.standardizedFileURL {
                 controller.reload()
             } else {
@@ -270,8 +278,6 @@ final class AppModel {
         } else {
             add(file)
         }
-        pendingUpdates.removeAll { $0.entry.id == update.entry.id }
-        refreshInstalled()
     }
 
     // MARK: - Prebuilt helpers
