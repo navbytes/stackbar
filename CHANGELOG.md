@@ -3,6 +3,11 @@
 Each release's section is its release notes on GitHub and in the update
 window. Write for people who use Stackbar, not for the code.
 
+## 0.92.3
+
+### Improved
+- **Desktop widget rendering and layout.** Full-bleed widget backgrounds (including hero cards with glows or framed containers) now extend cleanly edge to edge without outer bezels or double padding, widget list rows use compact flush alignment so content doesn't clip at real desktop sizes, and widget preview snapshots show true button contrast.
+
 ## 0.92.2
 
 ### Improved
