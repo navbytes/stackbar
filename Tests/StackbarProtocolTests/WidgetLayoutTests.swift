@@ -37,7 +37,36 @@ final class WidgetLayoutTests: XCTestCase {
         let layers = root.widgetLayers
         XCTAssertEqual(layers.background, [.shape(ShapeNode(.rectangle, fill: gradient))])
         XCTAssertEqual(layers.content, .styled(.text("Hello"), style: Style(padding: EdgeInsets(8))))
-        XCTAssertFalse(layers.edgeToEdge)
+        XCTAssertTrue(layers.edgeToEdge, "the lifted style already pads itself")
+
+        let unpadded = ViewNode.text("Hello").styled(Style(background: Fill(gradient, in: .roundedRectangle(cornerRadius: 12))))
+        let unpaddedLayers = unpadded.widgetLayers
+        XCTAssertEqual(unpaddedLayers.background, [.shape(ShapeNode(.rectangle, fill: gradient))])
+        XCTAssertEqual(unpaddedLayers.content, .text("Hello"))
+        XCTAssertFalse(unpaddedLayers.edgeToEdge)
+    }
+
+    func testFramedStyledBackgroundLiftsEdgeToEdge() {
+        let vivid = Paint.linearGradient(colors: [HexColor("#835500"), HexColor("#4A3000")], angle: 45)
+        let card = ViewNode.text("Awake")
+            .styled(Style(foreground: .color(HexColor("#FFFFFF")), padding: EdgeInsets(16), frame: Frame(fillWidth: true), background: Fill(vivid, in: .roundedRectangle(cornerRadius: 14))))
+            .styled(Style(frame: Frame(fillWidth: true, fillHeight: true)))
+        let layers = card.widgetLayers
+        XCTAssertEqual(layers.background, [.shape(ShapeNode(.rectangle, fill: vivid))])
+        XCTAssertEqual(layers.content, .styled(.text("Awake"), style: Style(foreground: .color(HexColor("#FFFFFF")), padding: EdgeInsets(16))))
+        XCTAssertTrue(layers.edgeToEdge)
+    }
+
+    func testStackedBackgroundsLiftBackToFront() {
+        let tint = Paint.color(HexColor("#F3EEE6"))
+        let glow = Paint.radialGradient(colors: [HexColor("#83550040"), HexColor("#83550000")], x: 0.1, y: 0, radius: 260)
+        let card = ViewNode.text("Glow")
+            .styled(Style(padding: EdgeInsets(16), background: Fill(glow, in: .roundedRectangle(cornerRadius: 14))))
+            .styled(Style(background: Fill(tint, in: .roundedRectangle(cornerRadius: 14))))
+        let layers = card.widgetLayers
+        XCTAssertEqual(layers.background, [.shape(ShapeNode(.rectangle, fill: tint)), .shape(ShapeNode(.rectangle, fill: glow))])
+        XCTAssertEqual(layers.content, .styled(.text("Glow"), style: Style(padding: EdgeInsets(16))))
+        XCTAssertTrue(layers.edgeToEdge)
     }
 
     func testStacksThatAreNotBackdropsStayAsTheyAre() {

@@ -65,6 +65,8 @@ extension EnvironmentValues {
     /// Drawing for `Snapshot`: AppKit-backed controls (text fields, pickers)
     /// don't render off screen, so they draw as SwiftUI look-alikes.
     @Entry public var stackbarSnapshot: Bool = false
+    /// Drawing inside a desktop widget surface or widget preview.
+    @Entry public var stackbarWidget: Bool = false
     /// A desktop widget drawn in the vibrant (desaturated) mode macOS uses
     /// while the desktop is behind windows: backgrounds turn to light
     /// veils, since opaque fills would wash out to grey slabs.
@@ -123,6 +125,7 @@ public struct NodeView: View {
     let send: SendAction
     @Environment(\.stackbarReadOnly) private var readOnly
     @Environment(\.stackbarSnapshot) private var snapshot
+    @Environment(\.stackbarWidget) private var isWidget
     @Environment(\.stackbarFont) private var font
     @Environment(\.stackbarForeground) private var foreground
     @Environment(\.stackbarSymbol) private var symbolStyle
@@ -184,7 +187,7 @@ public struct NodeView: View {
                 SnapshotToggle(title: title, isOn: isOn, trailing: true).allowsHitTesting(false)
             ))
         case .button(let title, let symbol, let role, let action, _, _):
-            Button(role: role == .critical ? .destructive : nil) {
+            let button = Button(role: role == .critical ? .destructive : nil) {
                 send(action, nil)
             } label: {
                 if let symbol {
@@ -194,7 +197,11 @@ public struct NodeView: View {
                 }
             }
             .tint(role.color)
-            .disabled(readOnly)
+            if snapshot && isWidget {
+                button.allowsHitTesting(false)
+            } else {
+                button.disabled(readOnly)
+            }
         case .toggle(let title, let isOn, _) where snapshot:
             SnapshotToggle(title: title, isOn: isOn, trailing: grouped)
         case .toggle(let title, let isOn, let action) where grouped:
