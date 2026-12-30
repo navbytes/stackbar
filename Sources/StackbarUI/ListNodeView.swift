@@ -23,6 +23,7 @@ struct ListNodeView: View {
     @State private var selectedKey: String?
     @FocusState private var focused: Bool
     @Environment(\.stackbarReadOnly) private var readOnly
+    @Environment(\.stackbarWidget) private var isWidget
     @Environment(\.stackbarScrollTo) private var scrollTo
     @Environment(\.stackbarShownCount) private var shownCount
     @Environment(\.stackbarSnapshot) private var snapshot
@@ -265,6 +266,7 @@ public struct RowView: View {
 
     @State private var hovering = false
     @Environment(\.stackbarReadOnly) private var readOnly
+    @Environment(\.stackbarWidget) private var isWidget
     @Environment(\.stackbarSelectedRow) private var selectedRow
     @Environment(\.stackbarRowNumbers) private var rowNumbers
     @Environment(\.stackbarWidgetButton) private var widgetButton
@@ -298,7 +300,7 @@ public struct RowView: View {
                 Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 18)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.title).lineLimit(2)
+                Text(row.title).lineLimit(isWidget ? 1 : 2)
                 if let subtitle = row.subtitle {
                     Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
@@ -311,8 +313,8 @@ public struct RowView: View {
                 Text("⌘\(number)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
             }
         }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 8)
+        .padding(.vertical, isWidget ? 3 : 6)
+        .padding(.horizontal, isWidget ? 0 : 8)
         .background(RoundedRectangle(cornerRadius: 6).fill(highlight))
         .id(row.key)
         .contentShape(Rectangle())

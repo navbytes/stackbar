@@ -32,6 +32,7 @@ public struct WidgetContentView: View {
             .padding(layers.edgeToEdge ? SwiftUI.EdgeInsets() : margins)
             .environment(\.stackbarReadOnly, true)
             .environment(\.stackbarSnapshot, true)
+            .environment(\.stackbarWidget, true)
     }
 }
 
